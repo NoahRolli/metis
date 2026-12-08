@@ -24,6 +24,7 @@ pip-delete-this-directory.txt
 .env
 .env.local
 .env.*
+!.env.example
 
 # Keine TLS-Zertifikate oder Schlüssel pushen
 *.key
@@ -50,3 +51,8 @@ infra/mosquitto/certs/*.key
 infra/mosquitto/certs/*.crt
 infra/mosquitto/certs/*.csr
 infra/mosquitto/config/passwd
+# Tests
+.pytest_cache/
+
+# Operational data: real transcripts and usage profiles never leave the house
+data/

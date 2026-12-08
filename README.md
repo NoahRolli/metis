@@ -1,140 +1,70 @@
 # Metis
 
-Local-first, privacy-centric AI home system. Orchestrates a secure, encrypted communication layer between a central intelligence (MacBook M3/Ollama) and distributed hardware nodes (ESP32). Designed to automate lighting, household appliances like the DeLonghi Dinamica, and vintage audio equipment without any cloud dependency.
+Local-first voice assistant for the home. Speech is recognised locally,
+corrected into a valid smart home command and executed by Home Assistant.
+Private data never leaves the house.
 
-**Work in Progress**
+**Work in progress.**
 
----
+## Architecture
 
-## Demo
-
-> *Screenshots coming once the dashboard and physical nodes are active*
-
----
-
-## Tech Stack
-
-| Component | Technology |
-|---|---|
-| Brain (LLM) | Ollama · Llama 3.1 8B |
-| Speech-to-Text | Whisper · whisper.cpp (optimized for Apple Silicon) |
-| Text-to-Speech | Piper TTS |
-| Message Broker | Mosquitto MQTT · TLS 1.3 encryption |
-| Logic & Engine | Python 3.12+ |
-| Microcontroller | ESP32 · MicroPython |
-| Infrastructure | Docker · Docker Compose |
-
----
-
-## Project Structure
 ```text
-metis/
-├── .github/
-│   └── workflows/
-│       ├── ci.yml                # Linting and code quality
-│       └── docs.yml              # Automated documentation and diagrams
-│
-├── infra/                        # Infrastructure-as-Code
-│   └── mosquitto/                # MQTT Broker setup
-│       ├── config/               # passwd, acl, and mosquitto.conf
-│       ├── certs/                # TLS certificates (CA, Server)
-│       └── data/                 # Persistent broker storage
-│
-├── src/                          # Metis logic (Python)
-│   ├── main.py                   # System entry point
-│   ├── bridge.py                 # Ollama-to-MQTT orchestration
-│   └── services/                 # STT, TTS, and LLM providers
-│
-├── hardware/                     # Microcontroller code
-│   ├── coffee_node/              # DeLonghi Dinamica hack (Optocoupler)
-│   ├── light_node/               # Relay control for lamps
-│   └── audio_node/               # IR-Blaster and audio logic
-│
-└── README.md
+Voice PE / XVF3800 ──► Whisper (Thoth) ──► metis /correct ──► Home Assistant (Talos)
+                                               │                    │
+                                               └── unclear: ask back └─► Zigbee2MQTT / Hue
+Longer tasks ──► Ollama gemma4:26b (Thoth)
 ```
 
----
+| Node   | Role |
+|--------|------|
+| Talos  | Raspberry Pi 5 – Home Assistant (Docker), Mosquitto, Zigbee2MQTT, Music Assistant |
+| Thoth  | Whisper, Piper, Ollama |
+| Olymp  | Development, later Kedalion |
 
-## Getting Started
+## Correction service
 
-### Prerequisites
+FastAPI service: transcript in, command as JSON out.
 
-- macOS (MacBook M3 recommended for inference)
-- Docker & Docker Compose
-- Python 3.12+
-- [Ollama](https://ollama.ai) (running Llama 3.1 8B)
+- Confidence ≥ 0.6 → command
+- 0.35 – 0.6 → clarification with up to three candidates
+- below → no command
 
-### Infrastructure Setup
+Measured on 78 real transcripts (FHNW project
+[metis_logos](https://github.com/NoahRolli/metis_logos)): 84.6 % → 93.6 %,
+97.4 % with clarification. Not yet in daily use.
+
+## Project structure
+
+```text
+app/
+├── main.py            # wiring only, no logic
+├── config.py          # settings from environment / .env
+├── vocabulary.py      # devices, groups and aliases
+├── api/
+│   ├── routes.py      # HTTP endpoints
+│   └── schemas.py     # request/response models
+└── corrector/
+    ├── base.py        # shared interface and result types
+    ├── factory.py     # chooses the backend
+    ├── matching.py    # normalisation and similarity
+    └── rules.py       # rule based corrector
+tests/
+```
+
+## Run locally
+
 ```bash
-# Navigate to infrastructure
-cd infra
-
-# Start the MQTT broker
-docker-compose up -d
+python3 -m venv .venv && source .venv/bin/activate
+pip install -r requirements-dev.txt
+pytest
+uvicorn app.main:app --reload
 ```
 
-### Core Logic Setup
-```bash
-# Install Python dependencies
-pip3 install paho-mqtt requests
+## Rules
 
-# Run the Metis bridge
-python3 src/main.py
-```
-
----
-
-## Features
-
-### Intelligence & Voice
-- [x] Local LLM integration via Ollama
-- [ ] Real-time STT via whisper.cpp
-- [ ] Low-latency TTS via Piper
-- [ ] Context-aware routine detection
-
-### Hardware Control
-- [ ] Secure MQTT communication with TLS 1.3
-- [ ] DeLonghi Dinamica automation (Optocoupler hardware hack)
-- [ ] Relay-based lighting control
-- [ ] IR-control for Philips Micro System
-- [ ] Sony PS-LX310BT power automation
-
-### Security
-- [x] Local-only architecture (Zero Cloud)
-- [x] Encrypted MQTT traffic
-- [x] Access Control Lists (ACL) for IoT nodes
-
----
-
-## Control Pipeline
-```mermaid
-graph LR
-    A[Voice Input] --> B[Whisper STT]
-    B --> C[Ollama LLM]
-    C --> D[Action Engine]
-    D -->|Encrypted MQTT| E[Mosquitto Broker]
-    E --> F{Target Node}
-    F -->|Relay| G[Lights]
-    F -->|Optocoupler| H[Coffee Machine]
-    F -->|IR/Hack| I[Audio System]
-```
-
----
-
-## CI/CD
-
-Automated pipeline for reliability:
-- **Linting**: flake8 verification
-- **Documentation**: Automated Mermaid diagram rendering
-
----
-
-## Versioning
-
-`v0.1.0` - Initial architecture and secure broker setup
-
----
-
-## License
-
-MIT
+- No logic in `main.py`.
+- Files stay short: 300 lines at most (checked in CI).
+- Secrets only in `.env`, never in the repo.
+- Real transcripts and diary entries stay local (`data/` is ignored) and
+  are never logged; the API logs result metadata only.
+- Container runs without root.
