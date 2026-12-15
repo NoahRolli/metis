@@ -1,0 +1,14 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Metis",
+        "data": {
+          "url": "Correction service URL",
+          "fallback_agent": "Language model agent (entity id)"
+        }
+      }
+    },
+    "abort": { "already_configured": "Metis is already set up." }
+  }
+}
