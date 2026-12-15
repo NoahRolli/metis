@@ -17,7 +17,8 @@ NUMBER_WORDS = {
     "won": "1", "too": "2", "ate": "8",
 }
 
-FILLER = {"the", "a", "an", "please", "of", "my", "all", "to", "for"}
+FILLER = {"the", "a", "an", "please", "of", "my", "all", "to", "for",
+          "um", "uh", "uhm", "umm", "er", "erm", "ah", "hmm"}
 
 _BULB_SUFFIX = re.compile(r"(\d)\s+([ab])\b")
 _INDEX = re.compile(r"\s*(\d+[ab]?)$")

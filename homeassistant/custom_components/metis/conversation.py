@@ -27,6 +27,8 @@ YES = {"yes", "yeah", "yep", "yup", "sure", "correct", "right", "ok", "okay", "d
 NO = {"no", "nope", "cancel", "abort", "never mind", "nevermind", "no thanks"}
 ACTION_PHRASE = {"turn_on": "turn on", "turn_off": "turn off", "set_brightness": "set"}
 SPOKEN = {"turn_on": "Turned on", "turn_off": "Turned off", "toggle": "Toggled"}
+# Clarifying questions before Metis offers the language model instead.
+MAX_ATTEMPTS = 2
 
 
 def _clean(text: str) -> str:
@@ -50,6 +52,7 @@ class Pending:
     action: str | None = None
     value: int | None = None
     candidates: list[dict] = field(default_factory=list)
+    attempts: int = 0
     expires: float = 0.0
 
 
@@ -90,23 +93,29 @@ class MetisAgent(conversation.ConversationEntity):
             _LOGGER.warning("Correction service unavailable (%s), using built-in agent",
                             type(err).__name__)
             return await self._delegate(LOCAL_AGENT, text, user_input, chat_log)
+        return await self._handle(r, text, user_input, chat_log, attempts=0)
 
-        _LOGGER.debug("status=%s entity=%s confidence=%.2f",
-                      r["status"], r["entity"], r["confidence"])
+    async def _handle(self, r, text, user_input, chat_log, attempts):
+        """Turns a service result into an action or a question. Never gives up silently."""
+        _LOGGER.debug("status=%s entity=%s confidence=%.2f attempts=%d",
+                      r["status"], r["entity"], r["confidence"], attempts)
 
         if r["status"] == "command":
             return await self._execute(r["action"], r["value"], r["targets"],
                                        r["name"], user_input, chat_log)
 
-        if r["status"] == "clarify" and r["candidates"]:
+        if r["status"] == "clarify" and r["candidates"] and attempts < MAX_ATTEMPTS:
             self._remember(chat_log, Pending("clarify", text, r["action"], r["value"],
-                                             r["candidates"]))
+                                             r["candidates"], attempts))
             name = r["candidates"][0]["name"]
             return self._say(f"Did you mean {name}?", user_input, chat_log, listen=True)
 
         self._remember(chat_log, Pending("llm", text))
-        return self._say("I didn't catch a device. Should I ask the language model?",
-                         user_input, chat_log, listen=True)
+        if r["status"] == "clarify":
+            question = "I'm still not sure which device you mean. Should I ask the language model?"
+        else:
+            question = "I didn't catch a device. Should I ask the language model?"
+        return self._say(question, user_input, chat_log, listen=True)
 
     async def _answer(self, pending, user_input, chat_log):
         answer = _clean(user_input.text)
@@ -130,14 +139,14 @@ class MetisAgent(conversation.ConversationEntity):
         try:
             r = await self._correct(retry)
             if r["status"] != "command" and pending.action in ACTION_PHRASE:
-                r = await self._correct(f"{ACTION_PHRASE[pending.action]} {retry}")
+                r2 = await self._correct(f"{ACTION_PHRASE[pending.action]} {retry}")
+                if r2["status"] == "command" or r2["confidence"] > r["confidence"]:
+                    r = r2
         except (aiohttp.ClientError, TimeoutError):
             return self._say("The correction service is not reachable.", user_input, chat_log)
 
-        if r["status"] == "command":
-            return await self._execute(r["action"] or pending.action, r["value"],
-                                       r["targets"], r["name"], user_input, chat_log)
-        return self._say("Sorry, I still didn't get it.", user_input, chat_log)
+        r["action"] = r["action"] or pending.action
+        return await self._handle(r, retry, user_input, chat_log, pending.attempts + 1)
 
     # --- Helpers -----------------------------------------------------
 
