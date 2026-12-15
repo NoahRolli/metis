@@ -4,8 +4,6 @@ Local-first voice assistant for the home. Speech is recognised locally,
 corrected into a valid smart home command and executed by Home Assistant.
 Private data never leaves the house.
 
-**Work in progress.**
-
 ## Architecture
 
 ```text
@@ -30,8 +28,9 @@ FastAPI service: transcript in, command as JSON out.
 - below → no command
 
 Measured on 78 real transcripts (FHNW project
-[metis_logos](https://github.com/NoahRolli/metis_logos)): 84.6 % → 93.6 %,
-97.4 % with clarification. Not yet in daily use.
+[metis_logos](https://github.com/NoahRolli/metis_logos_showcase)): 84.6 % → 93.6 %,
+97.4 % with clarification. Ready for daily use through
+the Home Assistant integration.
 
 ## Project structure
 
