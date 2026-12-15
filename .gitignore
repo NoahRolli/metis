@@ -56,3 +56,6 @@ infra/mosquitto/config/passwd
 
 # Operational data: real transcripts and usage profiles never leave the house
 data/
+
+# Trained models stay local until a final version is published
+models/

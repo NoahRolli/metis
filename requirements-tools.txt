@@ -1,0 +1,3 @@
+# Local helper tools (recording samples). Not needed by the service.
+numpy
+sounddevice
