@@ -38,6 +38,8 @@ class Settings(BaseSettings):
     # are nearly identical. When the numbers disagree the match is cut
     # down by this factor, which pushes it into the clarify range.
     index_mismatch_penalty: float = 0.45
+    phonetic_weight: float = 0.9
+    phonetic_min_length: int = 3
 
 
 settings = Settings()

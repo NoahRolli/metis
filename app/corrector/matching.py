@@ -7,6 +7,8 @@ Metaphone) can be added here without touching the command logic.
 import re
 from difflib import SequenceMatcher
 
+import jellyfish
+
 from app.config import settings
 
 NUMBER_WORDS = {
@@ -47,13 +49,27 @@ def split_index(expression: str) -> tuple[str, str | None]:
     return expression[: match.start()].strip(), match.group(1)
 
 
-def similarity(a: str, b: str) -> float:
-    """Similarity of two expressions, ignoring whitespace.
+def phonetic(text: str) -> str:
+    """Metaphone code of an expression, words joined without spaces."""
+    return "".join(jellyfish.metaphone(token) for token in text.split())
 
-    Speech recognition regularly splits compound names into two words
-    ("bedroom" -> "bad room"), so spaces are dropped before comparing.
+
+def similarity(a: str, b: str) -> float:
+    """Similarity of two expressions by spelling and by sound.
+
+    Speech recognition regularly splits compound names ("bedroom" ->
+    "bad room") or swaps similar-sounding words ("living" -> "leaving").
+    Both are compared without spaces, once as letters and once as
+    Metaphone code; the better value counts. A sound match is weighted
+    slightly lower because it is coarser, and very short codes are
+    ignored because too many words share them.
     """
-    return SequenceMatcher(None, a.replace(" ", ""), b.replace(" ", "")).ratio()
+    lexical = SequenceMatcher(None, a.replace(" ", ""), b.replace(" ", "")).ratio()
+    code_a, code_b = phonetic(a), phonetic(b)
+    if min(len(code_a), len(code_b)) < settings.phonetic_min_length:
+        return lexical
+    sound = SequenceMatcher(None, code_a, code_b).ratio() * settings.phonetic_weight
+    return max(lexical, sound)
 
 
 def score(expression: str, alias: str) -> float:
