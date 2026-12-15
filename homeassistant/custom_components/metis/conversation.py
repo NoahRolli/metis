@@ -112,9 +112,9 @@ class MetisAgent(conversation.ConversationEntity):
 
         self._remember(chat_log, Pending("llm", text))
         if r["status"] == "clarify":
-            question = "I'm still not sure which device you mean. Should I ask the language model?"
+            question = "I'm still not sure which device you mean. Should I ask Thoth?"
         else:
-            question = "I didn't catch a device. Should I ask the language model?"
+            question = "I didn't catch a device. Should I ask Thoth?"
         return self._say(question, user_input, chat_log, listen=True)
 
     async def _answer(self, pending, user_input, chat_log):
