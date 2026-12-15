@@ -153,7 +153,7 @@ ENTITIES: dict[str, dict] = {
         "kind": "fixture", "z2m": "bedroom 1",
         "aliases": ["bed 2", "bedroom 2"], "members": [],
     },
-    "fan.thoth": {
+    "switch.thoth_fan": {
         "kind": "appliance", "z2m": "thoth_fan",
         "aliases": ["fan", "thoth fan", "ventilator"], "members": [],
     },
