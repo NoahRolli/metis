@@ -17,7 +17,7 @@ NUMBER_WORDS = {
     "won": "1", "too": "2", "ate": "8",
 }
 
-FILLER = {"the", "a", "an", "please", "of", "my", "all", "to", "for",
+FILLER = {"the", "a", "an", "please", "of", "my", "to", "for",
           "um", "uh", "uhm", "umm", "er", "erm", "ah", "hmm"}
 
 _BULB_SUFFIX = re.compile(r"(\d)\s+([ab])\b")
@@ -83,6 +83,26 @@ def score(expression: str, alias: str) -> float:
     expr_base, expr_index = split_index(expression)
     alias_base, alias_index = split_index(alias)
     base = similarity(expr_base, alias_base)
+    if any(not _covered(t, alias_base) for t in expr_base.split()):
+        base *= settings.unknown_word_penalty
     if expr_index == alias_index:
         return base
     return base * settings.index_mismatch_penalty
+
+
+GENERIC = {"light", "lights", "lamp", "lamps"}
+
+
+def _covered(token: str, alias: str) -> bool:
+    """Whether a spoken word is explained by the alias.
+
+    Accepts generic words, parts of compounds ("room" in "bedroom"),
+    near spellings and similar sounds ("bad" ~ "bed"). Anything else
+    is an unknown word: "garage" must never fall back to "all lights".
+    """
+    if token in GENERIC or token in alias.replace(" ", ""):
+        return True
+    if any(SequenceMatcher(None, token, t).ratio() >= 0.75 for t in alias.split()):
+        return True
+    code = jellyfish.metaphone(token)
+    return len(code) >= 2 and code in phonetic(alias)

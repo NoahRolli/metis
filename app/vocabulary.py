@@ -19,8 +19,7 @@ ENTITIES: dict[str, dict] = {
     "light.all": {
         "kind": "area",
         "z2m": None,
-        "aliases": ["all the lights", "all lights", "everything",
-                    "light", "lights", "the lights"],
+        "aliases": ["all the lights", "all lights", "everything"],
         "members": [
             "light.alexandria",
             "light.entrance",

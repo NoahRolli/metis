@@ -40,6 +40,8 @@ class Settings(BaseSettings):
     index_mismatch_penalty: float = 0.45
     phonetic_weight: float = 0.9
     phonetic_min_length: int = 3
+    # A spoken word that matches nothing in the alias cuts the score.
+    unknown_word_penalty: float = 0.5
 
 
 settings = Settings()
