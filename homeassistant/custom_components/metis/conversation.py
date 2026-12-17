@@ -70,14 +70,18 @@ class MetisAgent(conversation.ConversationEntity):
         self._url = entry.data[CONF_URL].rstrip("/")
         self._fallback = entry.data[CONF_FALLBACK]
         self._pending: dict[str, Pending] = {}
+        # When Metis last offered Thoth, per device, to stop question loops.
+        self._last_offer: dict[str, float] = {}
+        self._key: str | None = None
 
     @property
     def supported_languages(self):
         return MATCH_ALL
 
     async def _async_handle_message(self, user_input, chat_log):
-        cid = chat_log.conversation_id
-        pending = self._pending.pop(cid, None)
+        # Keyed by device: the conversation id can change between turns.
+        self._key = user_input.device_id or chat_log.conversation_id
+        pending = self._pending.pop(self._key, None)
         if pending is not None and pending.expires < time.monotonic():
             pending = None
         if pending is not None:
@@ -87,6 +91,10 @@ class MetisAgent(conversation.ConversationEntity):
     # --- Flow --------------------------------------------------------
 
     async def _fresh(self, text, user_input, chat_log):
+        answer = _clean(text)
+        if len(answer.split()) <= 1 or _is_yes(answer) or _is_no(answer):
+            # Stray yes/no or a single word, often noise: never open a new question.
+            return self._say("", user_input, chat_log)
         try:
             r = await self._correct(text)
         except (aiohttp.ClientError, TimeoutError) as err:
@@ -110,6 +118,10 @@ class MetisAgent(conversation.ConversationEntity):
             name = r["candidates"][0]["name"]
             return self._say(f"Did you mean {name}?", user_input, chat_log, listen=True)
 
+        now = time.monotonic()
+        if now - self._last_offer.get(self._key, 0.0) < PENDING_TIMEOUT:
+            return self._say("Okay, never mind.", user_input, chat_log)
+        self._last_offer[self._key] = now
         self._remember(chat_log, Pending("llm", text))
         if r["status"] == "clarify":
             question = "I'm still not sure which device you mean. Should I ask Thoth?"
@@ -195,7 +207,7 @@ class MetisAgent(conversation.ConversationEntity):
 
     def _remember(self, chat_log, pending: Pending) -> None:
         pending.expires = time.monotonic() + PENDING_TIMEOUT
-        self._pending[chat_log.conversation_id] = pending
+        self._pending[self._key] = pending
 
     @staticmethod
     def _say(text, user_input, chat_log, listen=False):
