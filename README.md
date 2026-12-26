@@ -32,6 +32,29 @@ Voice satellite ──► Whisper ──► Metis ──► Home Assistant ─�
 | 0.35 to 0.6 | Metis asks, with up to three suggestions |
 | below 0.35 | Not treated as a device command |
 
+## Ears and voice
+
+| Part | Role | Status |
+|---|---|---|
+| 2 × Home Assistant Voice PE | Microphones in the living room and bedroom | In use |
+| Orpheus | Self-built audio streamer: speaks the answers and plays music | In use |
+| 2 × Seeed ReSpeaker XVF3800 | Microphone arrays for the kitchen and living room | Planned |
+
+**Wake word:** the living room device listens for "Metis", a wake word I trained
+myself with microWakeWord.
+
+**Orpheus** gives an old Philips stereo a network connection. I soldered an ESP32
+to a UDA1334A audio converter (DAC), which feeds the AUX input of the stereo. It
+runs Squeezelite-ESP32 and is controlled through Music Assistant. Metis answers
+from the living room through these speakers instead of the small one in the
+microphone, and music pauses while it speaks.
+
+```text
+Metis answer ──► Home Assistant ──► Orpheus (ESP32 + DAC) ──► AUX ──► stereo speakers
+```
+
+Once the XVF3800 arrive, the two Voice PE move to the bedroom and the hallway.
+
 ## What it can do
 
 - Switch and dim single lamps, groups and whole rooms
