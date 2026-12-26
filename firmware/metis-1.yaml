@@ -1,0 +1,175 @@
+packages:
+  voice_pe: github://esphome/home-assistant-voice-pe/home-assistant-voice.yaml@26.9.0
+
+esphome:
+  name: home-assistant-voice
+  name_add_mac_suffix: true
+  # Orpheus speaks; the Voice PE speaker goes to 1% after boot (0% shows the red mute LED).
+  on_boot:
+    priority: -100
+    then:
+      - delay: 5s
+      - media_player.volume_set:
+          id: external_media_player
+          volume: 1%
+
+api:
+  encryption:
+    key: !secret metis_1_api_key
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+  use_address: !secret metis_1_address
+
+micro_wake_word:
+  models:
+    - model: wakeword/metis.json
+      id: metis
+
+voice_assistant:
+  # Orpheus speaks the reply text itself (non-streamed TTS). The streamed
+  # pipeline audio swallowed the last word ("Thoth"); text via media-source
+  # renders cleanly. As an announcement, so music resumes afterwards.
+  on_tts_start:
+    - if:
+        condition:
+          lambda: 'return !x.empty();'
+        then:
+          # Speaking time estimate: Orpheus starts late and its state is unreliable.
+          - lambda: |-
+              id(reply_ms) = 1800 + 80 * x.size();
+              id(tts_started) = millis();
+          - homeassistant.action:
+              action: media_player.play_media
+              data:
+                entity_id: media_player.orpheus
+                media_content_type: music
+                announce: "true"
+                media_content_id: !lambda |-
+                  static const char hex[] = "0123456789ABCDEF";
+                  std::string out = "media-source://tts/tts.piper?language=en_GB&voice=en_GB-jenny_dioco-medium&message=";
+                  for (unsigned char c : x) {
+                    if (isalnum(c) || c == '-' || c == '_' || c == '.' || c == '~') {
+                      out += (char) c;
+                    } else {
+                      out += '%';
+                      out += hex[c >> 4];
+                      out += hex[c & 15];
+                    }
+                  }
+                  return out;
+
+media_player:
+  - id: !extend external_media_player
+    volume_min: 0.0
+
+# --- Follow-up listening (Metis) ---------------------------------------
+# Metis turns "Follow-up" on instead of continue_conversation. The Voice PE
+# would otherwise reopen the mic as soon as its local playback ends, while
+# Orpheus is still speaking (the quiet "Thoth" problem). Here it waits until
+# Orpheus is quiet, then listens again with the same conversation.
+switch:
+  - platform: template
+    id: follow_up
+    name: "Follow-up"
+    icon: mdi:ear-hearing
+    optimistic: true
+    restore_mode: ALWAYS_OFF
+    on_turn_on:
+      - script.execute: follow_up_listen
+
+globals:
+  - id: reply_ms
+    type: uint32_t
+    initial_value: '3000'
+  - id: tts_started
+    type: uint32_t
+    initial_value: '0'
+  - id: orpheus_done_at
+    type: uint32_t
+    initial_value: '0'
+  - id: orpheus_playing
+    type: bool
+    initial_value: 'false'
+
+text_sensor:
+  - platform: homeassistant
+    id: orpheus_state
+    entity_id: media_player.orpheus
+    internal: true
+    # Remember when Orpheus stopped playing: that is the real end of the reply
+    on_value:
+      - lambda: |-
+          if (x != "playing" && id(orpheus_playing)) id(orpheus_done_at) = millis();
+          id(orpheus_playing) = (x == "playing");
+
+script:
+  # Short cue on the Voice PE itself (it normally stays at 1 %, Orpheus speaks)
+  - id: chime
+    parameters:
+      sound: string
+    then:
+      - media_player.volume_set:
+          id: external_media_player
+          volume: 45%
+      - script.execute:
+          id: play_sound
+          priority: true
+          sound_file: !lambda 'return sound;'
+      - delay: 700ms
+      - media_player.volume_set:
+          id: external_media_player
+          volume: 1%
+
+  - id: follow_up_listen
+    mode: restart
+    then:
+      # Metis switches this on before the reply is spoken: first let the pipeline end ...
+      - wait_until:
+          condition:
+            not:
+              voice_assistant.is_running:
+          timeout: 30s
+      # ... then wait until Orpheus has played the reply and gone idle (state in HA,
+      # playing -> idle, about 1 s before the sound really ends). Estimate = upper bound.
+      - wait_until:
+          condition:
+            lambda: |-
+              return id(orpheus_done_at) > id(tts_started)
+                  || millis() - id(tts_started) >= id(reply_ms) + 3000;
+          timeout: 30s
+      # Music Assistant reports "idle" while Squeezelite still plays its buffer (~1 s);
+      # starting to listen earlier cut the last word. Measured 22.12.2026.
+      - delay: 1500ms
+      - switch.turn_off: follow_up
+      - if:
+          condition:
+            not:
+              voice_assistant.is_running:
+          then:
+            # Tone: "listening again", then open the mic once the tone is over
+            - script.execute:
+                id: chime
+                sound: wake_word_triggered_sound
+            - delay: 400ms
+            - voice_assistant.start:
+            # If Metis does not ask to go on (switch stays off), the conversation is over:
+            # closing tone. Turning the switch on restarts this script, so no tone then.
+            - wait_until:
+                condition:
+                  voice_assistant.is_running:
+                timeout: 3s
+            - wait_until:
+                condition:
+                  not:
+                    voice_assistant.is_running:
+                timeout: 60s
+            - delay: 300ms
+            - if:
+                condition:
+                  switch.is_off: follow_up
+                then:
+                  - script.execute:
+                      id: chime
+                      sound: center_button_press_sound
