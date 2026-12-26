@@ -9,6 +9,20 @@
         }
       }
     },
-    "abort": { "already_configured": "Metis is already set up." }
+    "abort": {
+      "already_configured": "Metis is already set up."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Metis journal",
+        "description": "Every command is stored on Olymp (encrypted) for feedback. Leave empty to disable. Sentences starting with diary, journal, private or secret are never stored.",
+        "data": {
+          "journal_url": "Journal URL",
+          "journal_token": "Journal token"
+        }
+      }
+    }
   }
 }

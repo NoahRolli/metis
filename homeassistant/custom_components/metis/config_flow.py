@@ -1,13 +1,22 @@
-"""Setup dialog: service URL and the language model agent to fall back to."""
+"""Setup dialog: service URL and fallback agent. Options: journal on Olymp."""
 
 import voluptuous as vol
 from homeassistant import config_entries
+from homeassistant.core import callback
 
-from .const import CONF_FALLBACK, CONF_URL, DEFAULT_FALLBACK, DEFAULT_URL, DOMAIN
+from .const import (
+    CONF_FALLBACK, CONF_JOURNAL_TOKEN, CONF_JOURNAL_URL, CONF_URL,
+    DEFAULT_FALLBACK, DEFAULT_URL, DOMAIN,
+)
 
 
 class MetisConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     VERSION = 1
+
+    @staticmethod
+    @callback
+    def async_get_options_flow(config_entry):
+        return MetisOptionsFlow()
 
     async def async_step_user(self, user_input=None):
         await self.async_set_unique_id(DOMAIN)
@@ -19,5 +28,21 @@ class MetisConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             data_schema=vol.Schema({
                 vol.Required(CONF_URL, default=DEFAULT_URL): str,
                 vol.Required(CONF_FALLBACK, default=DEFAULT_FALLBACK): str,
+            }),
+        )
+
+
+class MetisOptionsFlow(config_entries.OptionsFlow):
+    """Journal target. The token is stored in Home Assistant, only its hash on Olymp."""
+
+    async def async_step_init(self, user_input=None):
+        if user_input is not None:
+            return self.async_create_entry(data=user_input)
+        opts = self.config_entry.options
+        return self.async_show_form(
+            step_id="init",
+            data_schema=vol.Schema({
+                vol.Optional(CONF_JOURNAL_URL, default=opts.get(CONF_JOURNAL_URL, "")): str,
+                vol.Optional(CONF_JOURNAL_TOKEN, default=opts.get(CONF_JOURNAL_TOKEN, "")): str,
             }),
         )
