@@ -1,69 +1,84 @@
 # Metis
 
-Local-first voice assistant for the home. Speech is recognised locally,
-corrected into a valid smart home command and executed by Home Assistant.
-Private data never leaves the house.
+A voice assistant for my flat that runs entirely on my own hardware. It hears
+its name, understands a command, carries it out through Home Assistant and asks
+back when it is not sure.
 
-## Architecture
+Speech recognition makes mistakes, above all with names. Metis therefore does
+not trust the transcript: a correction service compares it with the devices and
+actions that really exist. A language model is only asked after I agree.
+
+On 78 real voice commands this raised the hit rate from 84.6 % to 93.6 %, and to
+97.4 % including the cases where Metis asks back. The measurements come from my
+university project [metis_logos](https://github.com/NoahRolli/metis_logos_showcase).
+
+## How a command travels
 
 ```text
-Voice PE / XVF3800 ──► Whisper (Thoth) ──► metis /correct ──► Home Assistant (Talos)
-                                               │                    │
-                                               └── unclear: ask back └─► Zigbee2MQTT / Hue
-Longer tasks ──► Ollama gemma4:26b (Thoth)
+"Metis, turn on the library"
+        │
+        ▼
+Voice satellite ──► Whisper ──► Metis ──► Home Assistant ──► lights, scenes, music
+(wake word)        (speech      │
+                    to text)    ├─► unclear: asks back
+                                └─► not a command: offers the language model (Ollama)
 ```
 
-| Node   | Role |
-|--------|------|
-| Talos  | Raspberry Pi 5 – Home Assistant (Docker), Mosquitto, Zigbee2MQTT, Music Assistant |
-| Thoth  | Whisper, Piper, Ollama |
-| Olymp  | Development, later Kedalion |
+| Confidence | What happens |
+|---|---|
+| 0.6 or more | The command is carried out |
+| 0.35 to 0.6 | Metis asks, with up to three suggestions |
+| below 0.35 | Not treated as a device command |
 
-## Correction service
+## What it can do
 
-FastAPI service: transcript in, command as JSON out.
+- Switch and dim single lamps, groups and whole rooms
+- Keep listening after an answer, so a conversation needs the name only once
+- Open apps on the wall panel and turn its screen off
+- Move the camera in Daedalus, the 3D model of the flat
+- Mute all microphones by voice
+- Learn from corrected mistakes: wrong transcripts can be rated and fixed in a journal
+- Ignore commands that Whisper invents from a murmur, by checking how long someone really spoke
 
-- Confidence ≥ 0.6 → command
-- 0.35 – 0.6 → clarification with up to three candidates
-- below → no command
+## Privacy
 
-Measured on 78 real transcripts (FHNW project
-[metis_logos](https://github.com/NoahRolli/metis_logos_showcase)): 84.6 % → 93.6 %,
-97.4 % with clarification. Ready for daily use through
-the Home Assistant integration.
+- Speech recognition, speech output and the language model run at home.
+- The Home Assistant log never contains what was said.
+- The journal is stored encrypted on my own server. Sentences that start with
+  "private", "secret", "diary" or "journal" are never sent to it.
+- Recordings pass through a RAM disk and never touch the SD card.
 
 ## Project structure
 
 ```text
-app/
-├── main.py            # wiring only, no logic
-├── config.py          # settings from environment / .env
-├── vocabulary.py      # devices, groups and aliases
-├── api/
-│   ├── routes.py      # HTTP endpoints
-│   └── schemas.py     # request/response models
-└── corrector/
-    ├── base.py        # shared interface and result types
-    ├── factory.py     # chooses the backend
-    ├── matching.py    # normalisation and similarity
-    └── rules.py       # rule based corrector
-tests/
+app/             Correction service (FastAPI): transcript in, command out
+homeassistant/   Home Assistant integration: conversation, scenes, panel, journal
+firmware/        ESPHome configuration of the voice satellite
+system/          Services for recordings and exact transcripts
+scripts/         Records samples for wake word training
+tests/           Tests for the correction service
 ```
 
-## Run locally
+It runs on a Raspberry Pi 5 (Home Assistant) and a separate machine for Whisper
+and Ollama. The whole setup is described in
+[server-docs](https://github.com/nous-infra/server-docs).
+
+## Run the correction service
 
 ```bash
+git clone https://github.com/NoahRolli/metis.git
+cd metis
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements-dev.txt
 pytest
 uvicorn app.main:app --reload
 ```
 
-## Rules
+```bash
+curl -X POST http://127.0.0.1:8000/correct \
+  -H "Content-Type: application/json" \
+  -d '{"text": "turn on the library"}'
+```
 
-- No logic in `main.py`.
-- Files stay short: 300 lines at most (checked in CI).
-- Secrets only in `.env`, never in the repo.
-- Real transcripts and diary entries stay local (`data/` is ignored) and
-  are never logged; the API logs result metadata only.
-- Container runs without root.
+The device names in `app/vocabulary.py` belong to my flat. Replace them with
+your own.
