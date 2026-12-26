@@ -109,5 +109,9 @@ curl -X POST http://127.0.0.1:8000/correct \
   -d '{"text": "turn on the library"}'
 ```
 
-The device names in `app/vocabulary.py` belong to my flat. Replace them with
-your own.
+The device names in `app/vocabulary.py` belong to my flat.
+
+## Copyright
+
+© 2026 Noah Rolli. All rights reserved. The code is public so that you can read
+it. Please ask me before you copy, change or use it.
