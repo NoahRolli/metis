@@ -1,0 +1,9 @@
+[Unit]
+Description=Metis: exact transcripts every night
+
+[Timer]
+# With time zone: Talos itself runs on UTC
+OnCalendar=*-*-* 03:00:00 Europe/Zurich
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,18 @@
+[Unit]
+Description=Metis: move voice recordings from the RAM disk to Daedalus (tresor)
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /opt/metis/system/audio_push.py
+# Then the exact transcripts requested with the button in the journal ("-": Thoth may be off)
+ExecStart=-/usr/bin/python3 /opt/metis/system/exact.py
+# Large Whisper on Thoth (Wyoming, no initial prompt); set by install-audio.sh
+EnvironmentFile=-/etc/metis/audio.env
+# Root only because the HA config and the RAM disk belong to root
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/mnt/ha-data/homeassistant/config/assist_rec
+ProtectHome=yes
+PrivateTmp=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX

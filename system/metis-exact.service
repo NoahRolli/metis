@@ -1,0 +1,14 @@
+[Unit]
+Description=Metis: exact transcripts by the large Whisper on Thoth (all open entries)
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /opt/metis/system/exact.py --night
+EnvironmentFile=-/etc/metis/audio.env
+# Root only because the HA config belongs to root (journal URL and token)
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
