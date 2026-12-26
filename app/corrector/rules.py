@@ -50,11 +50,14 @@ class RuleCorrector:
         top = ranked[0]
         result.confidence = top.confidence
 
-        if top.confidence >= settings.min_confidence:
+        # Long tail after the action: likely overheard talk, at most a question.
+        too_long = len(rest.split()) > settings.max_target_words
+        if top.confidence >= settings.min_confidence and not too_long:
             result.status = "command"
             result.entity = top.entity
             result.targets = resolve(top.entity)
-        elif top.confidence >= settings.clarify_confidence:
+        elif (top.confidence >= settings.clarify_confidence
+              and len(rest.split()) <= 2 * settings.max_target_words):
             result.status = "clarify"
             result.candidates = [
                 c for c in ranked[: settings.max_candidates]

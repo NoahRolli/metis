@@ -43,5 +43,9 @@ class Settings(BaseSettings):
     # A spoken word that matches nothing in the alias cuts the score.
     unknown_word_penalty: float = 0.5
 
+    # A device name is short. More words after the action usually means a
+    # fragment of a conversation, not a command: then only ask, never switch.
+    max_target_words: int = 4
+
 
 settings = Settings()

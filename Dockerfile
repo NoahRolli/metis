@@ -14,6 +14,8 @@ RUN pip install --no-cache-dir -r requirements.txt \
  && pip uninstall -y pip setuptools wheel
 
 COPY app ./app
+# Files from a Mac arrive with mode 600 (macOS rsync ignores --chmod): make them readable
+RUN chmod -R a+rX,go-w /srv/app
 
 USER appuser
 

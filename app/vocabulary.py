@@ -69,56 +69,56 @@ ENTITIES: dict[str, dict] = {
     "light.alexandria_lamp_1": {
         "kind": "fixture",
         "z2m": None,
-        "aliases": ["library 1", "alexandria 1", "bookshelf 1"],
+        "aliases": ["corner shelf", "alexandria corner shelf"],
         "members": ["light.alexandria_bulb_1", "light.alexandria_bulb_2"],
     },
     "light.alexandria_lamp_2": {
         "kind": "fixture",
         "z2m": None,
-        "aliases": ["library 2", "alexandria 2", "bookshelf 2"],
+        "aliases": ["long shelf left", "alexandria long shelf left"],
         "members": ["light.alexandria_bulb_3", "light.alexandria_bulb_4"],
     },
     "light.alexandria_lamp_3": {
         "kind": "fixture",
         "z2m": None,
-        "aliases": ["library 3", "alexandria 3", "bookshelf 3"],
+        "aliases": ["long shelf right", "alexandria long shelf right"],
         "members": ["light.alexandria_bulb_5", "light.alexandria_bulb_6"],
     },
     "light.alexandria_lamp_4": {
         "kind": "fixture",
         "z2m": None,
-        "aliases": ["library 4", "alexandria 4", "bookshelf 4"],
+        "aliases": ["narrow shelf", "alexandria narrow shelf"],
         "members": ["light.alexandria_bulb_7"],
     },
 
     # --- Bookshelf bulbs ------------------------------------------
     "light.alexandria_bulb_1": {
         "kind": "bulb", "z2m": "Alexandria 1",
-        "aliases": ["library 1a", "alexandria 1a"], "members": [],
+        "aliases": ["alexandria 1", "library 1", "bookshelf 1"], "members": [],
     },
     "light.alexandria_bulb_2": {
         "kind": "bulb", "z2m": "Alexandria 2",
-        "aliases": ["library 1b", "alexandria 1b"], "members": [],
+        "aliases": ["alexandria 2", "library 2", "bookshelf 2"], "members": [],
     },
     "light.alexandria_bulb_3": {
         "kind": "bulb", "z2m": "Alexandria 3",
-        "aliases": ["library 2a", "alexandria 2a"], "members": [],
+        "aliases": ["alexandria 3", "library 3", "bookshelf 3"], "members": [],
     },
     "light.alexandria_bulb_4": {
         "kind": "bulb", "z2m": "Alexandria 4",
-        "aliases": ["library 2b", "alexandria 2b"], "members": [],
+        "aliases": ["alexandria 4", "library 4", "bookshelf 4"], "members": [],
     },
     "light.alexandria_bulb_5": {
         "kind": "bulb", "z2m": "Alexandria 5",
-        "aliases": ["library 3a", "alexandria 3a"], "members": [],
+        "aliases": ["alexandria 5", "library 5", "bookshelf 5"], "members": [],
     },
     "light.alexandria_bulb_6": {
         "kind": "bulb", "z2m": "Alexandria 6",
-        "aliases": ["library 3b", "alexandria 3b"], "members": [],
+        "aliases": ["alexandria 6", "library 6", "bookshelf 6"], "members": [],
     },
     "light.alexandria_bulb_7": {
         "kind": "bulb", "z2m": "Alexandria 7",
-        "aliases": ["library 4a", "alexandria 4a"], "members": [],
+        "aliases": ["alexandria 7", "library 7", "bookshelf 7"], "members": [],
     },
 
     # --- Individual fixtures per room -----------------------------
@@ -152,10 +152,19 @@ ENTITIES: dict[str, dict] = {
         "kind": "fixture", "z2m": "bedroom 1",
         "aliases": ["bed 2", "bedroom 2"], "members": [],
     },
-    "switch.thoth_fan": {
-        "kind": "appliance", "z2m": "thoth_fan",
-        "aliases": ["fan", "thoth fan", "ventilator"], "members": [],
+    # Plant lamps on Zigbee plugs; Whisper often hears "plant" as "planned".
+    "switch.plant_livingroom": {
+        "kind": "appliance", "z2m": "plant_livingroom",
+        "aliases": ["plant living room", "living room plant", "planned living room", "plant light"],
+        "members": [],
     },
+    "switch.plant_kitchen": {
+        "kind": "appliance", "z2m": "plant_kitchen",
+        "aliases": ["plant kitchen", "kitchen plant", "planned kitchen", "herb lamp"],
+        "members": [],
+    },
+    # switch.thoth_fan is deliberately missing: the server fan is controlled by the
+    # temperature automation only, never by voice (ghost command on 22.12.2026).
     "light.tolomeo": {
         "kind": "fixture", "z2m": "Tolomeo",
         "aliases": ["tolomeo", "desk lamp", "desk light"], "members": [],
