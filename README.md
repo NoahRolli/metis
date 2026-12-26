@@ -4,7 +4,7 @@ A voice assistant for my flat that runs entirely on my own hardware. It hears
 its name, understands a command, carries it out through Home Assistant and asks
 back when it is not sure.
 
-![Metis screensaver on the wall panel](docs/images/panel.png)
+![Metis on the wall panel in my flat](docs/images/panel.jpg)
 
 Speech recognition makes mistakes, above all with names. Metis therefore does
 not trust the transcript: a correction service compares it with the devices and
