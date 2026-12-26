@@ -4,6 +4,8 @@ A voice assistant for my flat that runs entirely on my own hardware. It hears
 its name, understands a command, carries it out through Home Assistant and asks
 back when it is not sure.
 
+![Metis screensaver on the wall panel](docs/images/panel.png)
+
 Speech recognition makes mistakes, above all with names. Metis therefore does
 not trust the transcript: a correction service compares it with the devices and
 actions that really exist. A language model is only asked after I agree.
@@ -39,6 +41,10 @@ Voice satellite ──► Whisper ──► Metis ──► Home Assistant ─�
 - Mute all microphones by voice
 - Learn from corrected mistakes: wrong transcripts can be rated and fixed in a journal
 - Ignore commands that Whisper invents from a murmur, by checking how long someone really spoke
+
+The journal shows what was heard, what Metis did and what was meant (invented sample data):
+
+![Metis journal with sample commands](docs/images/journal.png)
 
 ## Privacy
 
