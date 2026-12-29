@@ -20,6 +20,10 @@ APPS = {
     # Whisper has no idea of "Nous": its usual spellings. The key stays "olymp" (panel, nous-screen).
     "olymp": ("Nous", ["nous", "noose", "noos", "nus", "nose", "news", "olymp", "olympus", "olympe",
                        "server dashboard", "servers"]),
+    # Whisper hears "Skylla" in many ways; "skill up" and "scylla" are the usual ones.
+    "skylla": ("Skylla", ["skylla", "scylla", "skyla", "skylar", "skyler", "skilla", "skiller",
+                          "skill up", "skill a", "skill", "scaler", "scala", "sailor", "killer",
+                          "robot arm", "the robot arm", "the arm", "arm"]),
 }
 _OPEN = re.compile(r"^(?:please )?(?:open|launch|go to|switch to|bring up|show(?: me)?) (?:the )?(.+)$")
 _HOME = re.compile(

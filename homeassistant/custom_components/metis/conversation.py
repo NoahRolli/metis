@@ -20,7 +20,7 @@ from .const import (
     CONF_FALLBACK, CONF_JOURNAL_TOKEN, CONF_JOURNAL_URL, CONF_URL, LOCAL_AGENT,
     PENDING_TIMEOUT,
 )
-from . import agents, mute, panel, scene, view
+from . import agents, mute, panel, scene, skylla, view
 from .dialog import GOOD_NIGHT, SUCCESS, Dialog
 from .fixes import Fixes
 from . import guard
@@ -118,6 +118,11 @@ class MetisAgent(conversation.ConversationEntity):
             ok = await panel.call(self.hass, "nous_screen", {"state": state})
             self._note(outcome="local" if ok else "error", action="screen", targets=[state])
             return say(panel.SCREEN_SPEECH[state] if ok else panel.speech("", False), user_input, chat_log)
+        arm_cmd = skylla.parse(_clean(text))
+        if arm_cmd is not None:  # "Skylla, follow my hand" / "tell Skylla to search for the scissors"
+            reply = await skylla.command(self.hass, arm_cmd)
+            self._note(outcome="local", action="skylla", targets=[arm_cmd])
+            return say(reply, user_input, chat_log)
         # Camera in Daedalus ("show me the bay window", "closer")
         cmd = view.parse(_clean(text))
         if cmd is not None:
