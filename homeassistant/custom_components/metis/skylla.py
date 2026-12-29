@@ -38,6 +38,14 @@ _VERBS = {"follow", "search", "find", "look", "where", "point", "show", "track",
           "down", "emergency"}
 
 
+# Befehle, die den Arm aktiv machen — dann auch Skylla aufs Panel holen
+_ACTIVATE = {"follow", "search", "find", "look", "where", "point", "show", "track", "watch", "come"}
+
+
+def opens_panel(cmd: str) -> bool:
+    return bool(cmd) and cmd.split()[0] in _ACTIVATE
+
+
 def parse(clean: str) -> str | None:
     """clean: lower case, no punctuation. Returns the command text for Skylla, or None."""
     m = _TELL.match(clean)

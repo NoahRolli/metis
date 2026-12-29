@@ -121,6 +121,8 @@ class MetisAgent(conversation.ConversationEntity):
         arm_cmd = skylla.parse(_clean(text))
         if arm_cmd is not None:  # "Skylla, follow my hand" / "tell Skylla to search for the scissors"
             reply = await skylla.command(self.hass, arm_cmd)
+            if skylla.opens_panel(arm_cmd):  # aktiver Befehl -> Skylla auch aufs Panel holen
+                await panel.call(self.hass, "nous_panel_nav", {"app": "skylla"})
             self._note(outcome="local", action="skylla", targets=[arm_cmd])
             return say(reply, user_input, chat_log)
         # Camera in Daedalus ("show me the bay window", "closer")
