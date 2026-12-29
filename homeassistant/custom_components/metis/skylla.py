@@ -11,7 +11,8 @@ from __future__ import annotations
 import logging
 
 # How Whisper usually spells "Skylla"; "skill up" and "scylla" are the common ones.
-_NAMES = ["skylla", "scylla", "skyla", "skylar", "skyler", "skilla", "skiller", "skill up", "skill a"]
+_NAMES = ["skylla", "scylla", "skyla", "skylar", "skyler", "skilla", "skiller", "skill up",
+          "skill a", "scallop", "sclop", "scalop", "scallup"]
 _WIDE = _NAMES + ["skill", "scaler", "scala", "sailor", "killer", "robot arm", "the robot arm", "the arm"]
 
 import re
@@ -25,16 +26,28 @@ def _alt(names: list[str]) -> str:
 
 # "tell/ask Skylla (to) <command>" — wide name list, because it is explicitly addressed
 _TELL = re.compile(rf"^(?:please )?(?:tell|ask) (?:{_alt(_WIDE)})(?: to| that (?:it|she) should)? (.+)$")
-# Direct address "Skylla <command>" (comma already stripped) — tight name list to avoid false hits
-_ADDR = re.compile(rf"^(?:{_alt(_NAMES)}) (.+)$")
+# Direct address "arm, <command>" / "Skylla <command>" (comma already stripped). "arm" is the
+# reliable trigger (Whisper hears the name "Skylla" too unreliably); a command word must follow,
+# so everyday sentences ("arm the alarm", a misheard light command) are not sent to the arm.
+_ADDR_NAMES = _NAMES + ["arm", "the arm", "robot arm", "the robot arm"]
+_ADDR = re.compile(rf"^(?:{_alt(_ADDR_NAMES)}) (.+)$")
+# First word of a real arm command (see Skylla's voice.py)
+_VERBS = {"follow", "search", "find", "look", "where", "point", "show", "track", "watch",
+          "hold", "stop", "freeze", "wait", "park", "sleep", "rest", "lie", "go",
+          "open", "close", "gripper", "grab", "grip", "higher", "lower", "raise", "up",
+          "down", "emergency"}
 
 
 def parse(clean: str) -> str | None:
     """clean: lower case, no punctuation. Returns the command text for Skylla, or None."""
-    for pattern in (_TELL, _ADDR):
-        m = pattern.match(clean)
-        if m and m.group(1).strip():
-            return m.group(1).strip()
+    m = _TELL.match(clean)
+    if m and m.group(1).strip():
+        return m.group(1).strip()
+    m = _ADDR.match(clean)
+    if m:
+        cmd = m.group(1).strip()
+        if cmd and cmd.split()[0] in _VERBS:  # a command word must follow the name
+            return cmd
     return None
 
 
