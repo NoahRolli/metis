@@ -17,6 +17,7 @@ from .flow import _clean
 MAX_FOLLOW_UPS = 5
 GOOD_NIGHT = "Good night."  # also starts the scene (scene.py)
 WINDOW = 30.0  # seconds after an answer in which a turn still counts as follow-up
+CALL_WINDOW = 180.0  # seconds a "start call" conversation stays open between turns
 SUCCESS = {"command", "local", "view", "llm"}
 THANKS = ("thank you", "thanks", "thank u", "cheers")
 CLOSING = THANKS + (
@@ -28,11 +29,17 @@ CLOSING = THANKS + (
 # Only as the whole sentence: "stop the music" must stay a command
 EXACT = {"cancel", "stop", "never mind", "nevermind", "abort", "forget it", "no thanks", "nothing"}
 
+# "start call": opens a longer conversation; anything that is not a command then goes to Thoth,
+# until a closing phrase ends it. Includes Whisper's usual spellings of "start".
+START = ("start call", "start a call", "start the call", "startcall", "star call",
+         "begin call", "begin a call", "start conversation")
+
 
 class Dialog:
     def __init__(self) -> None:
         self._open: dict[str, tuple[int, float]] = {}  # key -> (follow-ups, expires)
         self._ids: dict[str, str] = {}  # key -> id of the running conversation (journal)
+        self._calls: dict[str, float] = {}  # key -> expiry of an open "start call" conversation
 
     def _turns(self, key: str) -> int:
         turns, expires = self._open.get(key, (0, 0.0))
@@ -63,6 +70,21 @@ class Dialog:
     def close(self, key: str) -> None:
         self._open.pop(key, None)
 
+    @staticmethod
+    def start_phrase(text: str) -> bool:
+        """True for "start call" and its variants (opens a conversation with Thoth)."""
+        words = _clean(text).removeprefix("okay ").removeprefix("ok ")
+        return any(words == s or words.startswith(s + " ") for s in START)
+
+    def start_call(self, key: str) -> None:
+        self._calls[key] = time.monotonic() + CALL_WINDOW
+
+    def in_call(self, key: str) -> bool:
+        return self._calls.get(key, 0.0) > time.monotonic()
+
+    def end_call(self, key: str) -> None:
+        self._calls.pop(key, None)
+
     async def wrap_up(self, hass, key: str, turn: dict, result, user_input):
         """Decides whether the satellite listens again and arms its follow-up."""
         keep = False
@@ -71,6 +93,9 @@ class Dialog:
             keep = turns < MAX_FOLLOW_UPS
             if keep:
                 self._open[key] = (turns + 1, time.monotonic() + WINDOW)
+        if self.in_call(key) and not turn.get("closing"):
+            keep = True  # a call stays open regardless of outcome, until a closing phrase
+            self._calls[key] = time.monotonic() + CALL_WINDOW
         wanted = result.continue_conversation or keep
         if not wanted:
             self.close(key)

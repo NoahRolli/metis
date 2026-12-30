@@ -76,17 +76,25 @@ class MetisAgent(conversation.ConversationEntity):
             pending = None
             result = say("", user_input, chat_log)
         elif farewell == GOOD_NIGHT:  # lights off except the bed lamp, then the conversation ends
+            self._dialog.end_call(self._key)
             ok = await scene.good_night(self.hass, user_input.context)
             self._note(outcome="command" if ok else "error", action="good_night",
                        targets=scene.NIGHT_ON + scene.NIGHT_OFF, closing=True)
             result = say(farewell if ok else "Good night. Some lights did not respond.", user_input, chat_log)
         elif mute.parse(_clean(user_input.text)):  # all microphones off, back on at the panel
+            self._dialog.end_call(self._key)
             targets = mute.start(self.hass)
             self._note(outcome="local" if targets else "error", action="mute", targets=targets, closing=True)
             result = say("Muted." if targets else "Sorry, I can't reach the mute switch.", user_input, chat_log)
         elif farewell is not None:
+            self._dialog.end_call(self._key)
             self._note(outcome="cancelled")
             result = say(farewell, user_input, chat_log)
+        elif self._dialog.start_phrase(user_input.text):  # "start call": open a chat with Thoth
+            self._dialog.start_call(self._key)
+            self._note(outcome="local", action="start_call")
+            result = say('Okay, I\'m listening. Say "thank you" when you\'re done.',
+                         user_input, chat_log, listen=True)
         elif pending is not None:
             result = await self._answer(pending, user_input, chat_log)
         else:
@@ -140,6 +148,9 @@ class MetisAgent(conversation.ConversationEntity):
                 response=local.response, conversation_id=chat_log.conversation_id,
                 continue_conversation=local.continue_conversation,
             )
+        if self._dialog.in_call(self._key):  # in a call: anything that is not a command goes to Thoth
+            self._note(outcome="llm")
+            return await agents.delegate(self.hass, self._fallback, text, user_input, chat_log)
         answer = _clean(text)
         if len(answer.split()) <= 1 or _is_yes(answer) or _is_no(answer):
             # Stray yes/no or a single word, often noise: never open a new question.
