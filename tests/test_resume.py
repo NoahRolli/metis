@@ -8,8 +8,9 @@ spec = importlib.util.spec_from_file_location("metis_resume", PATH)
 resume = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(resume)
 
-STORY = ("Daedalus was an inventor. He built the labyrinth on Crete. The king would not let him leave. "
-         "So he made wings of feathers and wax. Icarus flew too high.")
+STORY = ("Daedalus was an inventor. He built the labyrinth on Crete. "
+         "The king would not let him leave. So he made wings of feathers and wax. "
+         "Icarus flew too high.")
 
 
 def _cut(seconds=5.0):
@@ -50,9 +51,11 @@ def test_new_question_keeps_the_rest_for_continue():
 
 
 def test_phrases():
-    for text in ("continue", "okay go on", "now please continue with the recipe", "keep going", "can you continue"):
+    for text in ("continue", "okay go on", "now please continue with the recipe",
+                 "keep going", "can you continue"):
         assert _cut().wanted("a", text), text
-    for text in ("go on with the kitchen", "resume the music", "turn on alexandria", "how do i continue my studies"):
+    for text in ("go on with the kitchen", "resume the music", "turn on alexandria",
+                 "how do i continue my studies"):
         assert _cut().wanted("a", text) is None, text
     assert resume.Resume().wanted("a", "continue") is None  # nothing interrupted: Thoth answers
 
@@ -72,8 +75,9 @@ def test_noise_goodbye_and_bad_data():
 
 
 def test_long_sentence_goes_on_at_the_clause():
-    text = ("Long ago in the snowy forests of Japan, there lived a humble man named Matsu, who spent his days "
-            "gathering firewood to keep the small village warm. One day it snowed.")
+    text = ("Long ago in the snowy forests of Japan, there lived a humble man named Matsu, "
+            "who spent his days gathering firewood to keep the small village warm. "
+            "One day it snowed.")
     assert resume.rest_of(text, 1.0) == text  # still in the first clause
     assert resume.rest_of(text, 4.0).startswith("there lived a humble man")
     assert resume.rest_of(text, 7.0).startswith("who spent his days")
@@ -86,4 +90,5 @@ def test_transition_varies():
         seen.append(r._transition("there lived a man."))
     assert all(a.split(" there")[0].split(" There")[0] != b.split(" there")[0].split(" There")[0]
                for a, b in zip(seen, seen[1:]))
-    assert "Let's continue. There lived a man." in seen and "As I was saying, there lived a man." in seen
+    assert "Let's continue. There lived a man." in seen
+    assert "As I was saying, there lived a man." in seen

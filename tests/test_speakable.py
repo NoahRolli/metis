@@ -21,7 +21,8 @@ def test_markup_and_lists():
 
 
 def test_links_and_leftovers():
-    assert speakable("See [this page](https://example.org/a) or https://example.org") == "See this page or a link."
+    text = "See [this page](https://example.org/a) or https://example.org"
+    assert speakable(text) == "See this page or a link."
     assert speakable("") == ""
     assert speakable("***") == "***"  # never empty for a text that is not
 
