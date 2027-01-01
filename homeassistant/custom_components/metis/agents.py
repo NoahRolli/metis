@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import logging
+
 import aiohttp
 from homeassistant.components import conversation
 from homeassistant.exceptions import HomeAssistantError
@@ -9,6 +11,8 @@ from homeassistant.helpers import intent
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .const import LOCAL_AGENT, REQUEST_TIMEOUT
+
+_LOGGER = logging.getLogger(__name__)
 
 
 async def correct(hass, url: str, text: str) -> dict:
@@ -39,7 +43,38 @@ async def delegate(hass, agent_id, text, user_input, chat_log):
         hass, text, None, user_input.context,
         language=user_input.language, agent_id=agent_id, device_id=user_input.device_id,
     )
+    # Only at DEBUG: transcripts stay out of the log unless debugging is switched on.
+    speech = (result.response.speech or {}).get("plain", {}).get("speech")
+    _LOGGER.debug("delegate %s | Q: %r | A: %r", agent_id, text, speech)
     return conversation.ConversationResult(
         response=result.response, conversation_id=chat_log.conversation_id,
         continue_conversation=result.continue_conversation,
     )
+
+
+async def chat(hass, agent_id, text, user_input, chat_log, convo_id):
+    """In-call conversation with Thoth. convo_id keeps the history across call turns;
+    pass None on the first turn and reuse the id this returns for the next ones."""
+    result = await conversation.async_converse(
+        hass, text, convo_id, user_input.context,
+        language=user_input.language, agent_id=agent_id, device_id=user_input.device_id,
+    )
+    speech = (result.response.speech or {}).get("plain", {}).get("speech")
+    _LOGGER.debug("chat %s | Q: %r | A: %r", agent_id, text, speech)
+    ha_result = conversation.ConversationResult(
+        response=result.response, conversation_id=chat_log.conversation_id,
+        continue_conversation=result.continue_conversation,
+    )
+    return ha_result, result.conversation_id
+
+
+async def warm_up(hass, agent_id, user_input):
+    """Load the model into memory when a call starts, so the first real answer is fast.
+    Best effort: the reply is discarded and any error is ignored."""
+    try:
+        await conversation.async_converse(
+            hass, "hello", None, user_input.context,
+            language=user_input.language, agent_id=agent_id, device_id=user_input.device_id,
+        )
+    except Exception as err:  # noqa: BLE001 - warm-up must never break the call
+        _LOGGER.debug("warm-up failed (%s)", type(err).__name__)

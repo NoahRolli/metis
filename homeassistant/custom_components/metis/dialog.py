@@ -23,6 +23,9 @@ THANKS = ("thank you", "thanks", "thank u", "cheers")
 CLOSING = THANKS + (
     "that s all", "that is all", "that s it", "that is it", "goodbye", "good bye", "bye",
     "good night", "goodnight", "nothing", "nothing else", "i m done", "we re done", "stop listening",
+    # end the "start call" conversation (Whisper often writes "end call" as "and call")
+    "end call", "end the call", "and call", "stop call", "stop the call", "exit call",
+    "exit the call", "quit call", "close call", "call ended", "that s enough",
 )
 
 

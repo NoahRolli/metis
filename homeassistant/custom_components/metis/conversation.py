@@ -55,6 +55,7 @@ class MetisAgent(conversation.ConversationEntity):
         # What happened in the current turn, for the journal
         self._turn: dict = {}
         self._dialog = Dialog()
+        self._call_convo: dict[str, str] = {}  # per call: Thoth's conversation id (follow-up memory)
         self._fixes = Fixes(self._journal._url, self._journal._token)
 
     @property
@@ -92,6 +93,9 @@ class MetisAgent(conversation.ConversationEntity):
             result = say(farewell, user_input, chat_log)
         elif self._dialog.start_phrase(user_input.text):  # "start call": open a chat with Thoth
             self._dialog.start_call(self._key)
+            self._call_convo.pop(self._key, None)  # a fresh call starts a fresh Thoth conversation
+            self.hass.async_create_background_task(  # wake Thoth now, so the first answer is fast
+                agents.warm_up(self.hass, self._fallback, user_input), "metis_warm_up")
             self._note(outcome="local", action="start_call")
             result = say('Okay, I\'m listening. Say "thank you" when you\'re done.',
                          user_input, chat_log, listen=True)
@@ -148,9 +152,6 @@ class MetisAgent(conversation.ConversationEntity):
                 response=local.response, conversation_id=chat_log.conversation_id,
                 continue_conversation=local.continue_conversation,
             )
-        if self._dialog.in_call(self._key):  # in a call: anything that is not a command goes to Thoth
-            self._note(outcome="llm")
-            return await agents.delegate(self.hass, self._fallback, text, user_input, chat_log)
         answer = _clean(text)
         if len(answer.split()) <= 1 or _is_yes(answer) or _is_no(answer):
             # Stray yes/no or a single word, often noise: never open a new question.
@@ -180,6 +181,14 @@ class MetisAgent(conversation.ConversationEntity):
             name = r["candidates"][0]["name"]
             self._note(outcome="clarify", targets=r["candidates"][0]["targets"])
             return say(f"Did you mean {name}?", user_input, chat_log, listen=True)
+
+        # In a call, an utterance that is not a device command is a question for Thoth.
+        if self._dialog.in_call(self._key):
+            self._note(outcome="llm")
+            reply, convo = await agents.chat(self.hass, self._fallback, text, user_input,
+                                             chat_log, self._call_convo.get(self._key))
+            self._call_convo[self._key] = convo
+            return reply
 
         # Not understood: ask to repeat. Thoth only on request ("ask Thoth ...").
         now = time.monotonic()
