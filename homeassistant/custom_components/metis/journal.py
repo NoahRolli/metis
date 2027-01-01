@@ -15,6 +15,7 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from .const import JOURNAL_TIMEOUT, PRIVATE_WORDS
 
 _LOGGER = logging.getLogger(__name__)
+MAX_SPEECH = 8000  # characters, the same limit as in Daedalus: a longer entry would be rejected
 
 
 class Journal:
@@ -34,7 +35,7 @@ class Journal:
             "action": turn.get("action"),
             "targets": [str(t) for t in turn.get("targets", [])][:20],
             "confidence": turn.get("confidence"),
-            "speech": speech[:1000] if speech else None,
+            "speech": speech[:MAX_SPEECH] if speech else None,
             "session": turn.get("session"),
         }
         hass.async_create_background_task(self._post(hass, entry), "metis_journal")
