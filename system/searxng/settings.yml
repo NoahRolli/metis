@@ -1,0 +1,31 @@
+# SearXNG for Metis: answers only programs on this machine, in JSON, and keeps no search history.
+# The secret key comes from the environment (install.sh).
+use_default_settings:
+  engines:
+    keep_only:
+      - google cse
+      - bing
+general:
+  instance_name: metis
+  enable_metrics: false
+search:
+  formats: [html, json]
+  safe_search: 1
+  default_lang: en
+server:
+  limiter: false # not public: every request comes from Metis
+  public_instance: false
+  image_proxy: false
+  method: GET
+outgoing:
+  request_timeout: 4.0
+  max_request_timeout: 6.0
+# Brave, DuckDuckGo, Mojeek, Qwant and Startpage refused automatic requests (January 2027).
+# To try another one, add it here and above, then run install.sh: check.py tests each.
+engines:
+  - name: google cse
+    disabled: false
+    inactive: false
+  - name: bing
+    disabled: false
+    inactive: false

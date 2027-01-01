@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 
 import aiohttp
@@ -66,6 +67,24 @@ async def chat(hass, agent_id, text, user_input, chat_log, convo_id):
         continue_conversation=result.continue_conversation,
     )
     return ha_result, result.conversation_id
+
+
+async def ask_once(hass, agent_id, text, user_input, timeout: float) -> str | None:
+    """A question of Metis itself, outside any conversation. None if it fails or takes too long."""
+    try:
+        async with asyncio.timeout(timeout):
+            result = await conversation.async_converse(
+                hass, text, None, user_input.context,
+                language=user_input.language, agent_id=agent_id, device_id=user_input.device_id,
+            )
+    except (TimeoutError, HomeAssistantError) as err:
+        _LOGGER.debug("ask_once failed (%s)", type(err).__name__)
+        return None
+    if result.response.response_type == intent.IntentResponseType.ERROR:
+        return None
+    speech = (result.response.speech or {}).get("plain", {}).get("speech")
+    _LOGGER.debug("ask_once | A: %r", speech)
+    return speech
 
 
 async def warm_up(hass, agent_id, user_input):

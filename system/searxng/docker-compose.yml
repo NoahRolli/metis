@@ -1,0 +1,21 @@
+# Web search for Metis, on Talos next to Home Assistant. Set up with install.sh.
+services:
+  searxng:
+    image: docker.io/searxng/searxng:2026.12.12-24d2ed53d
+    container_name: searxng
+    restart: unless-stopped
+    user: "977:977" # searxng in the image
+    ports:
+      - "127.0.0.1:8888:8080" # this machine only
+    environment:
+      - SEARXNG_SECRET=${SEARXNG_SECRET:?run install.sh}
+      - FORCE_OWNERSHIP=false # settings.yml is read-only
+    volumes:
+      - ./settings.yml:/etc/searxng/settings.yml:ro
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 512m
+    pids_limit: 256
+    logging:
+      driver: none # search words must not end up in a log

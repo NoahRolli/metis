@@ -8,37 +8,33 @@ feedback. Sentences starting with a word from PRIVATE_WORDS are never sent.
 from __future__ import annotations
 
 import logging
-import re
 import time
 
 import aiohttp
 from homeassistant.components import conversation
 from homeassistant.const import MATCH_ALL
 from homeassistant.core import callback
-from homeassistant.exceptions import HomeAssistantError
 
 from .const import (
     CONF_FALLBACK, CONF_JOURNAL_TOKEN, CONF_JOURNAL_URL, CONF_URL, CONF_VOICE_SPEED,
-    DEFAULT_SPEED, LOCAL_AGENT,
-    PENDING_TIMEOUT,
+    DEFAULT_SPEED, LOCAL_AGENT, PENDING_TIMEOUT,
 )
-from . import agents, mute, panel, scene, skylla, view
+from . import agents, mute, panel, scene, searchwords, skylla, view, websearch
+from .commands import Commands
 from .dialog import GOOD_NIGHT, SUCCESS, Dialog
 from .fixes import Fixes
 from . import guard
-from .flow import ACTION_PHRASE, ASK_THOTH, MAX_ATTEMPTS, SPOKEN, Pending, _clean, _is_no, _is_yes, say
+from .flow import ASK_THOTH, Pending, _clean, _is_no, _is_yes, say
 from .journal import Journal
 from .resume import EVENT, Resume
 
 _LOGGER = logging.getLogger(__name__)
-# Said after the first, second ... miss in a row; Metis listens again each time
-REPEATS = ("Sorry, I didn't catch that. Could you say it again?", "Sorry, once more?")
 
 async def async_setup_entry(hass, entry, async_add_entities) -> None:
     async_add_entities([MetisAgent(entry)])
 
 
-class MetisAgent(conversation.ConversationEntity):
+class MetisAgent(Commands, conversation.ConversationEntity):
     _attr_has_entity_name = True
     _attr_name = None
     _attr_supported_features = conversation.ConversationEntityFeature.CONTROL
@@ -134,6 +130,12 @@ class MetisAgent(conversation.ConversationEntity):
 
     async def _fresh(self, text, user_input, chat_log):
         ask = ASK_THOTH.match(_clean(text))
+        query = websearch.parse((ask and ask.group(1)) or text)
+        if query:  # "search the web for ...": only then does a question leave the house
+            self._note(outcome="llm", action="web_search")
+            meant = await searchwords.repair(self.hass, self._fallback, query, user_input)
+            found = await websearch.question(self.hass, meant, corrected=meant != query)
+            return await self._ask(found, user_input, chat_log)
         if ask:  # "ask Thoth what ...", or plain "ask Thoth" right after a miss
             missed, at = self._missed.pop(self._key, ("", 0.0))
             question = ask.group(1) or (missed if time.monotonic() - at < 60 else "")
@@ -185,104 +187,6 @@ class MetisAgent(conversation.ConversationEntity):
             self._note(outcome="fallback")
             return await agents.delegate(self.hass, LOCAL_AGENT, text, user_input, chat_log)
         return await self._handle(r, text, user_input, chat_log, attempts=0)
-
-    async def _handle(self, r, text, user_input, chat_log, attempts):
-        """Turns a service result into an action or a question. Never gives up silently."""
-        _LOGGER.debug("status=%s entity=%s confidence=%.2f attempts=%d",
-                      r["status"], r["entity"], r["confidence"], attempts)
-
-        self._note(confidence=r["confidence"], action=r["action"])
-        if r["status"] == "command":
-            return await self._execute(r["action"], r["value"], r["targets"],
-                                       r["name"], user_input, chat_log)
-
-        if r["status"] == "clarify" and r["candidates"] and attempts < MAX_ATTEMPTS:
-            self._remember(chat_log, Pending("clarify", text, r["action"], r["value"],
-                                             r["candidates"], attempts))
-            name = r["candidates"][0]["name"]
-            self._note(outcome="clarify", targets=r["candidates"][0]["targets"])
-            return say(f"Did you mean {name}?", user_input, chat_log, listen=True)
-
-        # In a call, an utterance that is not a device command is a question for Thoth.
-        if self._dialog.in_call(self._key):
-            self._note(outcome="llm")
-            reply, convo = await agents.chat(self.hass, self._fallback, text, user_input,
-                                             chat_log, self._call_convo.get(self._key))
-            self._call_convo[self._key] = convo
-            return reply
-
-        # Not understood: ask to repeat. Thoth only on request ("ask Thoth ...").
-        now = time.monotonic()
-        self._missed[self._key] = (text, now)
-        count, at = self._misses.pop(self._key, (0, 0.0))
-        if now - at > PENDING_TIMEOUT:
-            count = 0
-        if count >= len(REPEATS):
-            self._note(outcome="cancelled")
-            return say("Sorry, I still didn't get that.", user_input, chat_log)
-        self._misses[self._key] = (count + 1, now)
-        self._note(outcome="clarify")
-        return say(REPEATS[count], user_input, chat_log, listen=True)
-
-    async def _answer(self, pending, user_input, chat_log):
-        answer = _clean(user_input.text)
-
-        if _is_no(answer):
-            self._note(outcome="cancelled")
-            return say("Okay, cancelled.", user_input, chat_log)
-
-        if pending.kind == "llm":
-            if not pending.text or _is_yes(answer):
-                self._note(outcome="llm")
-                question = pending.text or user_input.text
-                return await agents.delegate(self.hass, self._fallback, question, user_input, chat_log)
-            return await self._fresh(user_input.text, user_input, chat_log)
-
-        # Clarification
-        if _is_yes(answer):
-            top = pending.candidates[0]
-            return await self._execute(pending.action, pending.value, top["targets"],
-                                       top["name"], user_input, chat_log)
-
-        # The user named another device ("no, kitchen two").
-        retry = re.sub(r"^\s*(no|nope)\b[\s,]*", "", user_input.text, flags=re.I)
-        try:
-            r = await agents.correct(self.hass, self._url, retry)
-            if r["status"] != "command" and pending.action in ACTION_PHRASE:
-                r2 = await agents.correct(self.hass, self._url, f"{ACTION_PHRASE[pending.action]} {retry}")
-                if r2["status"] == "command" or r2["confidence"] > r["confidence"]:
-                    r = r2
-        except (aiohttp.ClientError, TimeoutError):
-            self._note(outcome="error")
-            return say("The correction service is not reachable.", user_input, chat_log)
-
-        r["action"] = r["action"] or pending.action
-        return await self._handle(r, retry, user_input, chat_log, pending.attempts + 1)
-
-    # --- Helpers -----------------------------------------------------
-
-    async def _execute(self, action, value, targets, name, user_input, chat_log):
-        self._note(outcome="command", action=action, targets=list(targets))
-        try:
-            if action == "set_brightness" and value is not None:
-                await self.hass.services.async_call(
-                    "light", "turn_on",
-                    {"entity_id": targets, "brightness_pct": value},
-                    blocking=True, context=user_input.context,
-                )
-                speech = f"Set {name} to {value} percent."
-            else:
-                service = action if action in ("turn_on", "turn_off") else "toggle"
-                await self.hass.services.async_call(
-                    "homeassistant", service, {"entity_id": targets},
-                    blocking=True, context=user_input.context,
-                )
-                speech = f"{SPOKEN[service]} {name}."
-        except HomeAssistantError as err:
-            _LOGGER.warning("Switching %s failed: %s", targets, err)
-            self._note(outcome="error")
-            speech = f"Something went wrong with {name}."
-        return say(speech, user_input, chat_log)
 
     # --- Journal -----------------------------------------------------
 

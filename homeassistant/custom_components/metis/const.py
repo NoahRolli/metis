@@ -25,6 +25,11 @@ FALLBACK_TTS_VOICE = "en_GB-jenny_dioco-medium"
 DEFAULT_URL = "http://127.0.0.1:8010"
 DEFAULT_FALLBACK = "conversation.ollama_conversation"
 
+# SearXNG for "search the web for ...", reachable only on this machine (system/searxng)
+SEARCH_URL = "http://127.0.0.1:8888"
+# One after the other, so that usually only the first one sees the search words
+SEARCH_ENGINES = ("google cse", "bing")
+
 # Used when the correction service is down, so lights keep working.
 LOCAL_AGENT = "conversation.home_assistant"
 
