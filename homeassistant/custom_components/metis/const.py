@@ -8,6 +8,20 @@ CONF_FALLBACK = "fallback_agent"
 CONF_JOURNAL_URL = "journal_url"
 CONF_JOURNAL_TOKEN = "journal_token"
 
+# Options: Kokoro on Thoth (tts.py), empty address = Piper speaks
+CONF_VOICE_URL = "voice_url"
+CONF_VOICE = "voice"
+CONF_VOICE_VOLUME = "voice_volume"
+VOICES = {"bf_emma": "Emma", "bf_isabella": "Isabella", "bm_fable": "Fable", "bm_george": "George"}
+CONF_VOICE_SPEED = "voice_speed"
+DEFAULT_SPEED = 1.02  # Kokoro speaks more slowly than Piper; 1 = unchanged
+DEFAULT_VOLUME = 2.5  # 1 = unchanged, quieter than Piper; at 3.5 Metis misses her name while speaking
+DEFAULT_VOICE = "bf_emma"
+PARAGRAPH_PAUSE = 0.8  # seconds of silence between paragraphs
+FALLBACK_TTS = "tts.piper"
+FALLBACK_TTS_LANGUAGE = "en_GB"
+FALLBACK_TTS_VOICE = "en_GB-jenny_dioco-medium"
+
 DEFAULT_URL = "http://127.0.0.1:8010"
 DEFAULT_FALLBACK = "conversation.ollama_conversation"
 

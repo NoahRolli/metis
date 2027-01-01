@@ -6,11 +6,12 @@
   ],
   "config_flow": true,
   "dependencies": [
-    "conversation"
+    "conversation",
+    "tts"
   ],
   "documentation": "https://github.com/NoahRolli/metis",
   "integration_type": "service",
   "iot_class": "local_polling",
   "requirements": [],
-  "version": "0.2.0"
+  "version": "0.3.0"
 }

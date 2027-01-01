@@ -18,7 +18,8 @@ from homeassistant.core import callback
 from homeassistant.exceptions import HomeAssistantError
 
 from .const import (
-    CONF_FALLBACK, CONF_JOURNAL_TOKEN, CONF_JOURNAL_URL, CONF_URL, LOCAL_AGENT,
+    CONF_FALLBACK, CONF_JOURNAL_TOKEN, CONF_JOURNAL_URL, CONF_URL, CONF_VOICE_SPEED,
+    DEFAULT_SPEED, LOCAL_AGENT,
     PENDING_TIMEOUT,
 )
 from . import agents, mute, panel, scene, skylla, view
@@ -57,7 +58,7 @@ class MetisAgent(conversation.ConversationEntity):
         # What happened in the current turn, for the journal
         self._turn: dict = {}
         self._dialog = Dialog()
-        self._resume = Resume()
+        self._resume = Resume(opts.get(CONF_VOICE_SPEED, DEFAULT_SPEED))
         self._call_convo: dict[str, str] = {}  # per call: Thoth's conversation id (follow-up memory)
         self._fixes = Fixes(self._journal._url, self._journal._token)
 

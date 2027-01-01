@@ -34,10 +34,12 @@ echo "1/4 Comparing with the installed configuration"
 for f in $MAIN $PARTS; do
   if on "docker exec $BOX cat /config/$f" </dev/null >"$TMP/installed" 2>/dev/null; then
     if ! known "$f"; then
-      echo "$f on $HOST was changed there. Differences to this version:"
-      diff <(hide <"$TMP/installed") <(hide <"$REPO/firmware/$f") | head -40 || true
-      echo "Stopped, nothing was changed."
-      exit 1
+      # Changed on the host, or installed from here before it was committed
+      echo "$f on $HOST is a version that Git does not know. Lines only there would be lost:"
+      diff <(hide <"$TMP/installed") <(hide <"$REPO/firmware/$f") | grep '^<' | head -40 || true
+      printf 'Replace it anyway? A backup is kept. (yes/no) '
+      read -r answer
+      [ "$answer" = yes ] || { echo "Stopped, nothing was changed."; exit 1; }
     fi
   elif [ "$f" = "$MAIN" ]; then
     echo "No $MAIN in the ESPHome container."

@@ -8,45 +8,69 @@ new question only "continue" brings it back. Kept in memory only.
 
 from __future__ import annotations
 
+import random
 import re
 import time
 
 EVENT = "esphome.metis_interrupted"
 LONG = 100  # characters; shorter answers cannot be interrupted. Same limit in the firmware
-CHARS_PER_S = 17.0  # speaking rate, measured with Jenny on Orpheus
+PAUSE = 0.8  # seconds between paragraphs, as const.PARAGRAPH_PAUSE
+CHARS_PER_S = 15.0  # speaking rate of Kokoro at speed 1, an estimate
 WINDOW = 180.0  # seconds the rest stays available
-BACK = "Now, where were we?"
+# In one paragraph with the rest: on its own, Kokoro garbles a sentence this short
+BACK = ("As I was saying,", "Let's continue.", "Anyway, let's go on.", "So, back to it.", "Right, let's carry on.")
+LONG_SENTENCE = 100  # characters; longer ones are not repeated from the start
 DONE = {"command", "local", "view"}  # outcomes after which the answer goes on by itself
 
 _SENTENCE = re.compile(r"[^.!?\n]+(?:[.!?]+[\"')\]]*|\n+|$)\s*")
+_CLAUSE = re.compile(r"[,;:\u2013\u2014]\s+")
 _CONTINUE = re.compile(
     r"^(?:(?:okay|ok|now|so|and|yes|please|can you|could you|just) )*"
     r"(?:(?:continue|keep going|carry on)\b.*|(?:go on|go ahead|resume)(?: please)?)$"
 )
 
 
-def rest_of(text: str, seconds: float) -> str:
+def rest_of(text: str, seconds: float, rate: float = CHARS_PER_S) -> str:
     """The answer from the sentence that was being spoken after so many seconds."""
-    reached = max(0.0, seconds) * CHARS_PER_S
+    reached = max(0.0, seconds) * rate
     for match in _SENTENCE.finditer(text):
         if match.end() > reached:
-            return text[match.start():].strip()
+            return text[_clause(match, reached):].strip()
+        if re.search(r"\n\s*\n", match.group()):  # then it was silent for a moment
+            reached -= PAUSE * rate
     return ""
 
 
+def _clause(sentence: re.Match, reached: float) -> int:
+    """Where to go on within a sentence: a long one from the clause that was being spoken."""
+    start = sentence.start()
+    if len(sentence.group().strip()) > LONG_SENTENCE:
+        for comma in _CLAUSE.finditer(sentence.group()):
+            at = sentence.start() + comma.end()
+            if at <= reached and sentence.end() - at >= 20:  # not just the last few words
+                start = at
+    return start
+
+
 class Resume:
-    def __init__(self) -> None:
+    def __init__(self, speed: float = 1.0) -> None:
+        self._back = ""  # the last transition, so that it is not used twice in a row
+        self._rate = CHARS_PER_S * speed
         self._spoken: dict[str, str] = {}  # device -> last long answer
         self._rest: dict[str, tuple[str, float]] = {}  # device -> what is left of it, expires
 
     def interrupted(self, key: str | None, elapsed_ms) -> None:
         text = self._spoken.pop(key, None)
         try:
-            rest = rest_of(text, float(elapsed_ms) / 1000) if text else ""
+            rest = rest_of(text, float(elapsed_ms) / 1000, self._rate) if text else ""
         except (TypeError, ValueError):
             return
         if rest:
             self._rest[key] = (rest, time.monotonic() + WINDOW)
+
+    def _transition(self, rest: str) -> str:
+        self._back = random.choice([b for b in BACK if b != self._back])
+        return f"{self._back} {rest[0].upper() + rest[1:] if self._back.endswith('.') else rest}"
 
     def _take(self, key: str) -> str | None:
         rest, expires = self._rest.pop(key, ("", 0.0))
@@ -65,7 +89,7 @@ class Resume:
         if outcome in DONE or (outcome == "noise" and not speech):  # noise: woken by mistake
             rest = self._take(key)
             if rest:
-                speech = f"{speech} {BACK} {rest}" if speech else rest
+                speech = f"{speech}\n\n{self._transition(rest)}" if speech else rest  # paragraph: a pause
         if len(speech) > LONG:
             self._spoken[key] = speech
         return speech

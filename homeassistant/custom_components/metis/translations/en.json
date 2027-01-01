@@ -16,11 +16,15 @@
   "options": {
     "step": {
       "init": {
-        "title": "Metis journal",
-        "description": "Every command is stored on Olymp (encrypted) for feedback. Leave empty to disable. Sentences starting with diary, journal, private or secret are never stored.",
+        "title": "Metis journal and voice",
+        "description": "Every command is stored on Olymp (encrypted) for feedback. Leave the journal empty to disable it. Sentences starting with diary, journal, private or secret are never stored. Without a Kokoro address Piper speaks.",
         "data": {
           "journal_url": "Journal URL",
-          "journal_token": "Journal token"
+          "journal_token": "Journal token",
+          "voice_url": "Kokoro address (empty: Piper)",
+          "voice": "Voice",
+          "voice_volume": "Volume of the voice (1 = as it is, 2 = twice as loud)",
+          "voice_speed": "Speed of the voice (1 = as it is, 1.2 = a little faster)"
         }
       }
     }

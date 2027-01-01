@@ -29,14 +29,16 @@ def test_continues_at_the_interrupted_sentence():
 def test_command_then_rest():
     r = _cut()
     said = r.speech("a", "command", "Turned off the light.")
-    assert said.startswith("Turned off the light. Now, where were we? The king would")
+    done, back = said.split("\n\n")
+    assert done == "Turned off the light."
+    assert any(back.startswith(b + " The king would") for b in resume.BACK)
     assert r.speech("a", "command", "Turned on the light.") == "Turned on the light."  # only once
 
 
 def test_can_be_interrupted_again():
     r = _cut()
     r.speech("a", "command", "Turned off the light.")
-    r.interrupted("a", 5500)
+    r.interrupted("a", 7000)  # includes a pause
     assert r.wanted("a", "continue").startswith("So he made wings")
 
 
@@ -67,3 +69,21 @@ def test_noise_goodbye_and_bad_data():
     r.interrupted("a", "nonsense")
     r.interrupted(None, None)
     assert r.speech("a", "command", "Done.") == "Done."
+
+
+def test_long_sentence_goes_on_at_the_clause():
+    text = ("Long ago in the snowy forests of Japan, there lived a humble man named Matsu, who spent his days "
+            "gathering firewood to keep the small village warm. One day it snowed.")
+    assert resume.rest_of(text, 1.0) == text  # still in the first clause
+    assert resume.rest_of(text, 4.0).startswith("there lived a humble man")
+    assert resume.rest_of(text, 7.0).startswith("who spent his days")
+    assert resume.rest_of("Short, but with a comma. Next one.", 1.2).startswith("Short, but")
+
+
+def test_transition_varies():
+    r, seen = resume.Resume(), []
+    for _ in range(40):
+        seen.append(r._transition("there lived a man."))
+    assert all(a.split(" there")[0].split(" There")[0] != b.split(" there")[0].split(" There")[0]
+               for a, b in zip(seen, seen[1:]))
+    assert "Let's continue. There lived a man." in seen and "As I was saying, there lived a man." in seen

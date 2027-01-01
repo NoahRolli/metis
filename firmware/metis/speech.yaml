@@ -29,6 +29,9 @@ globals:
   - id: interrupted_ms
     type: uint32_t
     initial_value: '0'
+  - id: follow_up_at
+    type: uint32_t
+    initial_value: '0'
   - id: tts_started
     type: uint32_t
     initial_value: '0'
@@ -124,7 +127,7 @@ script:
             - script.execute:
                 id: chime
                 sound: wake_word_triggered_sound
-            - delay: 400ms
+            - delay: 500ms
             - voice_assistant.start:
 
   # Short cue on the Voice PE itself (it normally stays at 1 %, Orpheus speaks)
@@ -132,6 +135,21 @@ script:
     parameters:
       sound: string
     then:
+      # Its own copy of the answer may still be running unheard: end it before turning up the
+      # volume, or its last words come out of the satellite.
+      - if:
+          condition:
+            media_player.is_announcing: external_media_player
+          then:
+            - media_player.stop:
+                id: external_media_player
+                announcement: true
+            - wait_until:
+                condition:
+                  not:
+                    media_player.is_announcing: external_media_player
+                timeout: 500ms
+            - delay: 120ms # sound already on its way to the speaker
       - media_player.volume_set:
           id: external_media_player
           volume: 45%
@@ -147,11 +165,18 @@ script:
   - id: follow_up_listen
     mode: restart
     then:
-      # Metis switches this on before the reply is spoken: first let the pipeline end ...
+      # Metis switches this on before the reply is spoken: first let the pipeline end. Its own
+      # quiet playback can last longer than Orpheus (another voice): then Orpheus decides. The
+      # 2 s belong to a reply that was announced just before this switch.
+      - lambda: 'id(follow_up_at) = millis();'
       - wait_until:
           condition:
-            not:
-              voice_assistant.is_running:
+            or:
+              - not:
+                  voice_assistant.is_running:
+              - lambda: |-
+                  return id(tts_started) + 2000 >= id(follow_up_at)
+                      && id(orpheus_done_at) > id(tts_started);
           timeout: 180s
       # ... then wait until Orpheus has played the reply and gone idle (state in HA,
       # playing -> idle, about 1 s before the sound really ends). Estimate = upper bound.
@@ -167,6 +192,16 @@ script:
       - switch.turn_off: follow_up
       - if:
           condition:
+            voice_assistant.is_running:
+          then:
+            - voice_assistant.stop:
+            - wait_until:
+                condition:
+                  not:
+                    voice_assistant.is_running:
+                timeout: 1s
+      - if:
+          condition:
             not:
               voice_assistant.is_running:
           then:
@@ -174,7 +209,7 @@ script:
             - script.execute:
                 id: chime
                 sound: wake_word_triggered_sound
-            - delay: 400ms
+            - delay: 500ms
             - voice_assistant.start:
             # If Metis does not ask to go on (switch stays off), the conversation is over:
             # closing tone. Turning the switch on restarts this script, so no tone then.

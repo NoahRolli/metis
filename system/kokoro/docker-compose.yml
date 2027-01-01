@@ -1,0 +1,12 @@
+# Kokoro, Metis' voice, on Thoth. Set up with install.sh.
+# Host network, so that the firewall applies: ports published by Docker bypass UFW.
+services:
+  kokoro:
+    image: ghcr.io/remsky/kokoro-fastapi-cpu:v0.9.0
+    container_name: kokoro
+    network_mode: host
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: none # spoken answers must not end up in a log

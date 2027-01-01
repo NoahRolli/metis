@@ -1,12 +1,12 @@
-"""Setup dialog: service URL and fallback agent. Options: journal on Olymp."""
+"""Setup dialog: service URL and fallback agent. Options: journal on Olymp, voice on Thoth."""
 
 import voluptuous as vol
 from homeassistant import config_entries
 from homeassistant.core import callback
 
 from .const import (
-    CONF_FALLBACK, CONF_JOURNAL_TOKEN, CONF_JOURNAL_URL, CONF_URL,
-    DEFAULT_FALLBACK, DEFAULT_URL, DOMAIN,
+    CONF_FALLBACK, CONF_JOURNAL_TOKEN, CONF_JOURNAL_URL, CONF_URL, CONF_VOICE, CONF_VOICE_SPEED, CONF_VOICE_URL,
+    CONF_VOICE_VOLUME, DEFAULT_FALLBACK, DEFAULT_SPEED, DEFAULT_URL, DEFAULT_VOICE, DEFAULT_VOLUME, DOMAIN, VOICES,
 )
 
 
@@ -44,5 +44,11 @@ class MetisOptionsFlow(config_entries.OptionsFlow):
             data_schema=vol.Schema({
                 vol.Optional(CONF_JOURNAL_URL, default=opts.get(CONF_JOURNAL_URL, "")): str,
                 vol.Optional(CONF_JOURNAL_TOKEN, default=opts.get(CONF_JOURNAL_TOKEN, "")): str,
+                vol.Optional(CONF_VOICE_URL, default=opts.get(CONF_VOICE_URL, "")): str,
+                vol.Required(CONF_VOICE, default=opts.get(CONF_VOICE, DEFAULT_VOICE)): vol.In(VOICES),
+                vol.Required(CONF_VOICE_VOLUME, default=opts.get(CONF_VOICE_VOLUME, DEFAULT_VOLUME)):
+                    vol.All(vol.Coerce(float), vol.Range(min=0.3, max=4)),
+                vol.Required(CONF_VOICE_SPEED, default=opts.get(CONF_VOICE_SPEED, DEFAULT_SPEED)):
+                    vol.All(vol.Coerce(float), vol.Range(min=0.5, max=2)),
             }),
         )

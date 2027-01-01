@@ -66,7 +66,9 @@ voice_assistant:
               const std::string &state = id(orpheus_state).state;
               id(reply_stoppable) = x.size() > 100 && state != "playing" && state != "paused";
               static const char hex[] = "0123456789ABCDEF";
-              std::string out = "media-source://tts/tts.piper?language=en_GB&voice=en_GB-jenny_dioco-medium&message=";
+              // tts.metis: Kokoro, or Piper if it is down (tts.py). Long answers are not kept on disk
+              std::string out = "media-source://tts/tts.metis?language=en-GB";
+              out += x.size() > 100 ? "&cache=false&message=" : "&message=";
               for (unsigned char c : x) {
                 if (isalnum(c) || c == '-' || c == '_' || c == '.' || c == '~') {
                   out += (char) c;
