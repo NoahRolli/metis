@@ -1,5 +1,7 @@
 packages:
   voice_pe: github://esphome/home-assistant-voice-pe/home-assistant-voice.yaml@26.9.0
+  speech: !include metis/speech.yaml
+  watchdog: !include metis/watchdog.yaml
 
 esphome:
   name: home-assistant-voice
@@ -26,6 +28,16 @@ micro_wake_word:
   models:
     - model: wakeword/metis.json
       id: metis
+  # Runs after the reaction of the Voice PE firmware. Not for its "stop" word: that one could
+  # come from the answer itself.
+  on_wake_word_detected:
+    - if:
+        condition:
+          lambda: |-
+            return id(reply_stoppable) && id(orpheus_playing) && !id(master_mute_switch).state
+                && wake_word != "stop" && wake_word != "Stop";
+        then:
+          - script.execute: interrupt_reply
 
 voice_assistant:
   # The microphone stays closed until the satellite's own (nearly silent) playback has started
@@ -39,208 +51,49 @@ voice_assistant:
           - script.execute: player_watch
   # Orpheus speaks the reply text itself (non-streamed TTS). The streamed
   # pipeline audio swallowed the last word ("Thoth"); text via media-source
-  # renders cleanly. As an announcement, so music resumes afterwards.
+  # renders cleanly.
   on_tts_start:
     - if:
         condition:
           lambda: 'return !x.empty();'
         then:
           # Speaking time estimate: Orpheus starts late and its state is unreliable.
+          # From 100 characters on (resume.py: LONG) an answer can be interrupted, unless music
+          # is on: that has to resume afterwards, which only works with an announcement.
           - lambda: |-
               id(reply_ms) = 1800 + 80 * x.size();
               id(tts_started) = millis();
-          - homeassistant.action:
-              action: media_player.play_media
-              data:
-                entity_id: media_player.orpheus
-                media_content_type: music
-                announce: "true"
-                media_content_id: !lambda |-
-                  static const char hex[] = "0123456789ABCDEF";
-                  std::string out = "media-source://tts/tts.piper?language=en_GB&voice=en_GB-jenny_dioco-medium&message=";
-                  for (unsigned char c : x) {
-                    if (isalnum(c) || c == '-' || c == '_' || c == '.' || c == '~') {
-                      out += (char) c;
-                    } else {
-                      out += '%';
-                      out += hex[c >> 4];
-                      out += hex[c & 15];
-                    }
-                  }
-                  return out;
+              const std::string &state = id(orpheus_state).state;
+              id(reply_stoppable) = x.size() > 100 && state != "playing" && state != "paused";
+              static const char hex[] = "0123456789ABCDEF";
+              std::string out = "media-source://tts/tts.piper?language=en_GB&voice=en_GB-jenny_dioco-medium&message=";
+              for (unsigned char c : x) {
+                if (isalnum(c) || c == '-' || c == '_' || c == '.' || c == '~') {
+                  out += (char) c;
+                } else {
+                  out += '%';
+                  out += hex[c >> 4];
+                  out += hex[c & 15];
+                }
+              }
+              id(reply_url) = out;
+          - script.execute: speak_reply
 
 media_player:
   - id: !extend external_media_player
     volume_min: 0.0
 
-# --- Follow-up listening (Metis) ---------------------------------------
-# Metis turns "Follow-up" on instead of continue_conversation. The Voice PE
-# would otherwise reopen the mic as soon as its local playback ends, while
-# Orpheus is still speaking (the quiet "Thoth" problem). Here it waits until
-# Orpheus is quiet, then listens again with the same conversation.
-switch:
-  - platform: template
-    id: follow_up
-    name: "Follow-up"
-    icon: mdi:ear-hearing
-    optimistic: true
-    restore_mode: ALWAYS_OFF
-    on_turn_on:
-      - script.execute: follow_up_listen
-
-globals:
-  - id: reply_ms
-    type: uint32_t
-    initial_value: '3000'
-  - id: tts_started
-    type: uint32_t
-    initial_value: '0'
-  - id: orpheus_done_at
-    type: uint32_t
-    initial_value: '0'
-  - id: orpheus_playing
-    type: bool
-    initial_value: 'false'
-
-  # See "Stuck media player" below
-  - id: player_misses
-    type: int
-    initial_value: '0'
-  - id: player_restarts
-    type: int
-    restore_value: true
-    initial_value: '0'
-  - id: busy_at
-    type: uint32_t
-    initial_value: '0'
-
-text_sensor:
-  - platform: homeassistant
-    id: orpheus_state
-    entity_id: media_player.orpheus
-    internal: true
-    # Remember when Orpheus stopped playing: that is the real end of the reply
-    on_value:
-      - lambda: |-
-          if (x != "playing" && id(orpheus_playing)) id(orpheus_done_at) = millis();
-          id(orpheus_playing) = (x == "playing");
-
+# The ring is dimmed for the red mute light; listening stays bright.
 script:
-  # Short cue on the Voice PE itself (it normally stays at 1 %, Orpheus speaks)
-  - id: chime
-    parameters:
-      sound: string
+  - id: !extend control_leds_voice_assistant_waiting_for_command_phase
     then:
-      - media_player.volume_set:
-          id: external_media_player
-          volume: 45%
-      - script.execute:
-          id: play_sound
-          priority: true
-          sound_file: !lambda 'return sound;'
-      - delay: 700ms
-      - media_player.volume_set:
-          id: external_media_player
-          volume: 1%
-
-  - id: follow_up_listen
-    mode: restart
+      - light.turn_on:
+          id: voice_assistant_leds
+          brightness: 80%
+          effect: "Waiting for Command"
+  - id: !extend control_leds_voice_assistant_listening_for_command_phase
     then:
-      # Metis switches this on before the reply is spoken: first let the pipeline end ...
-      - wait_until:
-          condition:
-            not:
-              voice_assistant.is_running:
-          timeout: 30s
-      # ... then wait until Orpheus has played the reply and gone idle (state in HA,
-      # playing -> idle, about 1 s before the sound really ends). Estimate = upper bound.
-      - wait_until:
-          condition:
-            lambda: |-
-              return id(orpheus_done_at) > id(tts_started)
-                  || millis() - id(tts_started) >= id(reply_ms) + 3000;
-          timeout: 30s
-      # Music Assistant reports "idle" while Squeezelite still plays its buffer (~1 s);
-      # starting to listen earlier cut the last word. Measured 22.12.2026.
-      - delay: 1500ms
-      - switch.turn_off: follow_up
-      - if:
-          condition:
-            not:
-              voice_assistant.is_running:
-          then:
-            # Tone: "listening again", then open the mic once the tone is over
-            - script.execute:
-                id: chime
-                sound: wake_word_triggered_sound
-            - delay: 400ms
-            - voice_assistant.start:
-            # If Metis does not ask to go on (switch stays off), the conversation is over:
-            # closing tone. Turning the switch on restarts this script, so no tone then.
-            - wait_until:
-                condition:
-                  voice_assistant.is_running:
-                timeout: 3s
-            - wait_until:
-                condition:
-                  not:
-                    voice_assistant.is_running:
-                timeout: 60s
-            - delay: 300ms
-            - if:
-                condition:
-                  switch.is_off: follow_up
-                then:
-                  - script.execute:
-                      id: chime
-                      sound: center_button_press_sound
-
-  # --- Stuck media player ------------------------------------------------
-  # The Voice PE media player can hang ("Queue full, URI dropped"): every sound is dropped until
-  # the device restarts. Seen from 29 to 31 December 2026, similar to home-assistant-voice-pe
-  # issue 643. Counts answers whose playback never starts; "interval" below then restarts.
-  - id: player_watch
-    mode: single
-    then:
-      - wait_until:
-          condition:
-            media_player.is_announcing: external_media_player
-          timeout: 8s
-      - if:
-          condition:
-            media_player.is_announcing: external_media_player
-          then:
-            - lambda: |-
-                id(player_misses) = 0;
-                id(player_restarts) = 0;
-          else:
-            - lambda: |-
-                id(player_misses) += 1;
-                ESP_LOGW("metis", "Answer did not start playing (%d in a row)", id(player_misses));
-
-interval:
-  # Two misses in a row and nobody talking for 10 s: restart. After two restarts without a
-  # single sound in between it stops trying, so a different fault cannot cause endless restarts.
-  - interval: 1s
-    then:
-      - if:
-          condition:
-            or:
-              - voice_assistant.is_running:
-              - script.is_running: follow_up_listen
-              - script.is_running: player_watch
-              - switch.is_on: follow_up
-          then:
-            - lambda: 'id(busy_at) = millis();'
-      - if:
-          condition:
-            lambda: |-
-              return id(player_misses) >= 2 && id(player_restarts) < 2
-                  && millis() - id(busy_at) > 10000;
-          then:
-            - lambda: |-
-                ESP_LOGW("metis", "Media player is stuck, restarting");
-                id(player_misses) = 0;
-                id(player_restarts) += 1;
-            - delay: 2s
-            - lambda: 'App.safe_reboot();'
+      - light.turn_on:
+          id: voice_assistant_leds
+          brightness: 80%
+          effect: "Listening For Command"

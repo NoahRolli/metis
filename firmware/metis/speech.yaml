@@ -1,0 +1,197 @@
+# How Metis speaks through Orpheus, listens again, and can be interrupted.
+# Included by metis-1.yaml, which holds everything that extends the Voice PE firmware itself.
+
+# --- Follow-up listening -------------------------------------------------
+# Metis turns "Follow-up" on instead of continue_conversation. The Voice PE
+# would otherwise reopen the mic as soon as its local playback ends, while
+# Orpheus is still speaking (the quiet "Thoth" problem). Here it waits until
+# Orpheus is quiet, then listens again with the same conversation.
+switch:
+  - platform: template
+    id: follow_up
+    name: "Follow-up"
+    icon: mdi:ear-hearing
+    optimistic: true
+    restore_mode: ALWAYS_OFF
+    on_turn_on:
+      - script.execute: follow_up_listen
+
+globals:
+  - id: reply_url
+    type: std::string
+  - id: reply_ms
+    type: uint32_t
+    initial_value: '3000'
+  # Long answer as ordinary playback: can be stopped. See "Interrupting" below
+  - id: reply_stoppable
+    type: bool
+    initial_value: 'false'
+  - id: interrupted_ms
+    type: uint32_t
+    initial_value: '0'
+  - id: tts_started
+    type: uint32_t
+    initial_value: '0'
+  - id: orpheus_started_at
+    type: uint32_t
+    initial_value: '0'
+  - id: orpheus_done_at
+    type: uint32_t
+    initial_value: '0'
+  - id: orpheus_playing
+    type: bool
+    initial_value: 'false'
+
+text_sensor:
+  - platform: homeassistant
+    id: orpheus_state
+    entity_id: media_player.orpheus
+    internal: true
+    # Remember when Orpheus stopped playing: that is the real end of the reply
+    on_value:
+      - lambda: |-
+          bool playing = x == "playing";
+          if (playing && !id(orpheus_playing)) id(orpheus_started_at) = millis();
+          if (!playing && id(orpheus_playing)) {
+            id(orpheus_done_at) = millis();
+            id(reply_stoppable) = false;
+          }
+          id(orpheus_playing) = playing;
+
+script:
+  # Speaks id(reply_url) on Orpheus. Announcements let music resume afterwards, but Music
+  # Assistant only stops them once they are over (measured 1 January 2027).
+  - id: speak_reply
+    then:
+      - if:
+          condition:
+            lambda: 'return id(reply_stoppable);'
+          then:
+            - homeassistant.action:
+                action: media_player.play_media
+                data:
+                  entity_id: media_player.orpheus
+                  media_content_type: music
+                  enqueue: replace
+                  media_content_id: !lambda 'return id(reply_url);'
+          else:
+            - homeassistant.action:
+                action: media_player.play_media
+                data:
+                  entity_id: media_player.orpheus
+                  media_content_type: music
+                  announce: "true"
+                  media_content_id: !lambda 'return id(reply_url);'
+
+  # --- Interrupting --------------------------------------------------------
+  # "Metis" during a long answer: silence Orpheus, tell Home Assistant how far he got (the
+  # integration continues from there after a command), then listen.
+  - id: interrupt_reply
+    mode: single
+    then:
+      - lambda: |-
+          // The sound starts about a second after "playing"
+          uint32_t played = millis() - id(orpheus_started_at);
+          id(interrupted_ms) = played > 1000 ? played - 1000 : 0;
+          id(reply_stoppable) = false;
+      - script.stop: follow_up_listen
+      - script.stop: player_watch
+      - switch.turn_off: follow_up
+      - homeassistant.action:
+          action: media_player.media_stop
+          data:
+            entity_id: media_player.orpheus
+      - homeassistant.event:
+          event: esphome.metis_interrupted
+          data:
+            elapsed_ms: !lambda 'return std::to_string((unsigned) id(interrupted_ms));'
+      - wait_until:
+          condition:
+            lambda: 'return !id(orpheus_playing);'
+          timeout: 2s
+      # The Voice PE firmware reacts to the same word: either it has just ended its own quiet
+      # playback (then the mic still has to be opened), or it is listening already.
+      - wait_until:
+          condition:
+            not:
+              voice_assistant.is_running:
+          timeout: 1s
+      - if:
+          condition:
+            not:
+              voice_assistant.is_running:
+          then:
+            - script.execute:
+                id: chime
+                sound: wake_word_triggered_sound
+            - delay: 400ms
+            - voice_assistant.start:
+
+  # Short cue on the Voice PE itself (it normally stays at 1 %, Orpheus speaks)
+  - id: chime
+    parameters:
+      sound: string
+    then:
+      - media_player.volume_set:
+          id: external_media_player
+          volume: 45%
+      - script.execute:
+          id: play_sound
+          priority: true
+          sound_file: !lambda 'return sound;'
+      - delay: 700ms
+      - media_player.volume_set:
+          id: external_media_player
+          volume: 1%
+
+  - id: follow_up_listen
+    mode: restart
+    then:
+      # Metis switches this on before the reply is spoken: first let the pipeline end ...
+      - wait_until:
+          condition:
+            not:
+              voice_assistant.is_running:
+          timeout: 180s
+      # ... then wait until Orpheus has played the reply and gone idle (state in HA,
+      # playing -> idle, about 1 s before the sound really ends). Estimate = upper bound.
+      - wait_until:
+          condition:
+            lambda: |-
+              return id(orpheus_done_at) > id(tts_started)
+                  || millis() - id(tts_started) >= id(reply_ms) + 3000;
+          timeout: 180s
+      # Music Assistant reports "idle" while Squeezelite still plays its buffer (~1 s);
+      # starting to listen earlier cut the last word. Measured 22.12.2026.
+      - delay: 1500ms
+      - switch.turn_off: follow_up
+      - if:
+          condition:
+            not:
+              voice_assistant.is_running:
+          then:
+            # Tone: "listening again", then open the mic once the tone is over
+            - script.execute:
+                id: chime
+                sound: wake_word_triggered_sound
+            - delay: 400ms
+            - voice_assistant.start:
+            # If Metis does not ask to go on (switch stays off), the conversation is over:
+            # closing tone. Turning the switch on restarts this script, so no tone then.
+            - wait_until:
+                condition:
+                  voice_assistant.is_running:
+                timeout: 3s
+            - wait_until:
+                condition:
+                  not:
+                    voice_assistant.is_running:
+                timeout: 60s
+            - delay: 300ms
+            - if:
+                condition:
+                  switch.is_off: follow_up
+                then:
+                  - script.execute:
+                      id: chime
+                      sound: center_button_press_sound

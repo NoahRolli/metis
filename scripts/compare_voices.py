@@ -24,7 +24,7 @@ NAME = "metis-voice-test"
 PORT = 18880
 KOKORO = f"http://127.0.0.1:{PORT}"
 PIPER = ("127.0.0.1", 10200)
-PIPER_VOICE = "en_GB-jenny_dioco-medium"
+PIPER_VOICES = {"today-jenny": "en_GB-jenny_dioco-medium", "piper-alan": "en_GB-alan-medium"}
 KOKORO_VOICES = ["bf_emma", "bf_isabella", "bm_george", "bm_fable"]
 SHORT = "Turned on Alexandria."
 LONG = (
@@ -39,10 +39,10 @@ def log(text: str) -> None:
     print(text, file=sys.stderr, flush=True)
 
 
-def piper(text: str) -> tuple[bytes, int]:
+def piper(voice: str, text: str) -> tuple[bytes, int]:
     """One sentence over the Wyoming protocol: a JSON line, then optional data and audio."""
     with socket.create_connection(PIPER, timeout=60) as s, s.makefile("rb") as f:
-        request = {"type": "synthesize", "data": {"text": text, "voice": {"name": PIPER_VOICE}}}
+        request = {"type": "synthesize", "data": {"text": text, "voice": {"name": voice}}}
         s.sendall(json.dumps(request).encode() + b"\n")
         pcm, rate = b"", 22050
         while line := f.readline():
@@ -112,10 +112,11 @@ def compare(archive: tarfile.TarFile, number: int, label: str, speak) -> None:
 def main() -> None:
     with tarfile.open(fileobj=sys.stdout.buffer, mode="w|") as archive:
         log("Time until the sound is ready:")
-        compare(archive, 1, "today-jenny", piper)
+        for number, (label, voice) in enumerate(PIPER_VOICES.items(), 1):
+            compare(archive, number, label, lambda text, v=voice: piper(v, text))
         try:
             start()
-            for number, voice in enumerate(KOKORO_VOICES, 2):
+            for number, voice in enumerate(KOKORO_VOICES, len(PIPER_VOICES) + 1):
                 compare(archive, number, "kokoro-" + voice, lambda text, v=voice: kokoro(v, text))
         except (OSError, subprocess.CalledProcessError) as err:
             log(f"Kokoro is not available: {err}")

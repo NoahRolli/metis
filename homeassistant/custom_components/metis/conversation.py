@@ -14,6 +14,7 @@ import time
 import aiohttp
 from homeassistant.components import conversation
 from homeassistant.const import MATCH_ALL
+from homeassistant.core import callback
 from homeassistant.exceptions import HomeAssistantError
 
 from .const import (
@@ -26,6 +27,7 @@ from .fixes import Fixes
 from . import guard
 from .flow import ACTION_PHRASE, ASK_THOTH, MAX_ATTEMPTS, SPOKEN, Pending, _clean, _is_no, _is_yes, say
 from .journal import Journal
+from .resume import EVENT, Resume
 
 _LOGGER = logging.getLogger(__name__)
 # Said after the first, second ... miss in a row; Metis listens again each time
@@ -55,12 +57,21 @@ class MetisAgent(conversation.ConversationEntity):
         # What happened in the current turn, for the journal
         self._turn: dict = {}
         self._dialog = Dialog()
+        self._resume = Resume()
         self._call_convo: dict[str, str] = {}  # per call: Thoth's conversation id (follow-up memory)
         self._fixes = Fixes(self._journal._url, self._journal._token)
 
     @property
     def supported_languages(self):
         return MATCH_ALL
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        self.async_on_remove(self.hass.bus.async_listen(EVENT, self._interrupted))
+
+    @callback
+    def _interrupted(self, event) -> None:
+        self._resume.interrupted(event.data.get("device_id"), event.data.get("elapsed_ms"))
 
     async def _async_handle_message(self, user_input, chat_log):
         # Keyed by device: the conversation id can change between turns.
@@ -99,12 +110,21 @@ class MetisAgent(conversation.ConversationEntity):
             self._note(outcome="local", action="start_call")
             result = say('Okay, I\'m listening. Say "thank you" when you\'re done.',
                          user_input, chat_log, listen=True)
+        elif rest := self._resume.wanted(self._key, _clean(user_input.text)):  # "continue"
+            self._note(outcome="local", action="continue")
+            result = say(rest, user_input, chat_log)
         elif pending is not None:
             result = await self._answer(pending, user_input, chat_log)
         else:
             result = await self._fresh(user_input.text, user_input, chat_log)
         if self._turn["outcome"] in SUCCESS:
             self._misses.pop(self._key, None)
+        if farewell is not None or self._turn.get("closing"):
+            self._resume.drop(self._key)
+        spoken = (result.response.speech or {}).get("plain", {}).get("speech") or ""
+        speech = self._resume.speech(self._key, self._turn["outcome"], spoken)
+        if speech != spoken:
+            result.response.async_set_speech(speech)
         result = await self._dialog.wrap_up(self.hass, self._key, self._turn, result, user_input)
         self._journal.send(self.hass, heard, result, self._turn)
         return result
