@@ -28,6 +28,15 @@ micro_wake_word:
       id: metis
 
 voice_assistant:
+  # The microphone stays closed until the satellite's own (nearly silent) playback has started
+  # and ended. If it never starts, give up after 3 s instead of the default 15 s.
+  tts_playback_start_timeout: 3s
+  on_tts_end:
+    - if:
+        condition:
+          lambda: 'return !x.empty();'
+        then:
+          - script.execute: player_watch
   # Orpheus speaks the reply text itself (non-streamed TTS). The streamed
   # pipeline audio swallowed the last word ("Thoth"); text via media-source
   # renders cleanly. As an announcement, so music resumes afterwards.
@@ -92,6 +101,18 @@ globals:
   - id: orpheus_playing
     type: bool
     initial_value: 'false'
+
+  # See "Stuck media player" below
+  - id: player_misses
+    type: int
+    initial_value: '0'
+  - id: player_restarts
+    type: int
+    restore_value: true
+    initial_value: '0'
+  - id: busy_at
+    type: uint32_t
+    initial_value: '0'
 
 text_sensor:
   - platform: homeassistant
@@ -173,3 +194,53 @@ script:
                   - script.execute:
                       id: chime
                       sound: center_button_press_sound
+
+  # --- Stuck media player ------------------------------------------------
+  # The Voice PE media player can hang ("Queue full, URI dropped"): every sound is dropped until
+  # the device restarts. Seen from 29 to 31 December 2026, similar to home-assistant-voice-pe
+  # issue 643. Counts answers whose playback never starts; "interval" below then restarts.
+  - id: player_watch
+    mode: single
+    then:
+      - wait_until:
+          condition:
+            media_player.is_announcing: external_media_player
+          timeout: 8s
+      - if:
+          condition:
+            media_player.is_announcing: external_media_player
+          then:
+            - lambda: |-
+                id(player_misses) = 0;
+                id(player_restarts) = 0;
+          else:
+            - lambda: |-
+                id(player_misses) += 1;
+                ESP_LOGW("metis", "Answer did not start playing (%d in a row)", id(player_misses));
+
+interval:
+  # Two misses in a row and nobody talking for 10 s: restart. After two restarts without a
+  # single sound in between it stops trying, so a different fault cannot cause endless restarts.
+  - interval: 1s
+    then:
+      - if:
+          condition:
+            or:
+              - voice_assistant.is_running:
+              - script.is_running: follow_up_listen
+              - script.is_running: player_watch
+              - switch.is_on: follow_up
+          then:
+            - lambda: 'id(busy_at) = millis();'
+      - if:
+          condition:
+            lambda: |-
+              return id(player_misses) >= 2 && id(player_restarts) < 2
+                  && millis() - id(busy_at) > 10000;
+          then:
+            - lambda: |-
+                ESP_LOGW("metis", "Media player is stuck, restarting");
+                id(player_misses) = 0;
+                id(player_restarts) += 1;
+            - delay: 2s
+            - lambda: 'App.safe_reboot();'
